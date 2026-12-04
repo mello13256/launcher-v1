@@ -13,6 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -37,6 +39,24 @@ jobs:
         with:
           name: hexa-launcher-apks
           path: app/build/outputs/apk/**/*.apk
+
+      # The latest APKs are also kept on the "apks" branch, so they can be fetched with git alone.
+      - name: Publish APKs to the apks branch
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          out="$RUNNER_TEMP/apks"
+          mkdir -p "$out"
+          cp app/build/outputs/apk/release/*.apk "$out/hexa-release.apk"
+          cp app/build/outputs/apk/debug/*.apk "$out/hexa-debug.apk"
+          cd "$out"
+          git init -q -b apks
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add *.apk
+          git commit -q -m "APKs de ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" apks
 
       - name: Upload test reports
         if: always()
