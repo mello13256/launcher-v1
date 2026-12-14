@@ -1,6 +1,12 @@
 package com.hexa.core.persist
 
+import com.hexa.core.layout.Arrangement
+import com.hexa.core.layout.Cell
+import com.hexa.core.layout.LayoutPresets
+import com.hexa.core.layout.cell
 import com.hexa.core.model.BackgroundMode
+import com.hexa.core.model.CENTER_SLOT
+import com.hexa.core.model.HiveConfig
 import com.hexa.core.model.CENTER_HIVE_ID
 import com.hexa.core.model.ComboConfig
 import com.hexa.core.model.ComboInput
@@ -74,18 +80,66 @@ class PersistenceTest {
 
     @Test
     fun sanitizeRepairsBrokenHivesWithoutLosingValidData() {
+        val clash = rich.hive(1).let { it.q!! to it.r!! }
         val broken = rich.copy(
-            hives = rich.hives.filter { it.id != 7 } +            // missing hive
-                rich.hive(0).copy(color = 0xFFFFFFFF) +            // duplicate id
-                rich.hive(1).copy(id = 99),                        // unknown id
+            hives = rich.hives + rich.hive(0).copy(color = 0xFFFFFFFF), // duplicate id
             combos = rich.combos + ComboConfig("bad", listOf(0, 77), action = LauncherAction.OpenSearch),
-        ).withHive(2) { it.copy(slot = rich.hive(1).slot, opacity = 7f) } // slot clash + out of range
+        ).withHive(2) { it.copy(q = clash.first, r = clash.second, opacity = 7f) } // cell clash + out of range
         val fixed = ConfigCodec.sanitize(broken)
         assertEquals((0 until 16).toList(), fixed.hives.map { it.id })
-        assertEquals(16, fixed.hives.map { it.slot }.toSet().size)
+        assertEquals(16, fixed.hives.map { it.q to it.r }.toSet().size)
         assertEquals(rich.hive(0), fixed.hive(0))
+        assertEquals(rich.hive(1), fixed.hive(1))
         assertEquals(1f, fixed.hive(2).opacity, 0f)
         assertEquals(rich.combos, fixed.combos)
+    }
+
+    @Test
+    fun deletedHivesStayDeletedAndAddedOnesAreKept() {
+        val c = rich.copy(hives = rich.hives.filter { it.id != 7 } + HiveConfig(id = 40, q = 5, r = -3))
+        val fixed = ConfigCodec.decode(ConfigCodec.encode(c))
+        assertFalse(fixed.hives.any { it.id == 7 })
+        assertEquals(5, fixed.hive(40).q)
+    }
+
+    /** An export made by version 1 (fixed slots, no grid cells) imports with every hive in place. */
+    @Test
+    fun version1ExportIsMigrated() {
+        val spec = LayoutPresets.TOWER
+        val v1 = LauncherConfig(
+            version = 1,
+            hives = (0 until 15).map { HiveConfig(id = it, slot = spec.fillOrder[it], color = 0xFF000000 + it) } +
+                HiveConfig(id = CENTER_HIVE_ID, slot = CENTER_SLOT, sizeScale = 1f),
+            layout = LauncherConfig().layout.copy(preset = LayoutPreset.TOWER, centerScale = 1.3f),
+            combos = listOf(ComboConfig("ab", listOf(0, 15), action = LauncherAction.OpenSearch)),
+        )
+        val text = ConfigCodec.encode(v1)
+        assertFalse(text.contains("\"q\""))
+        val migrated = ConfigCodec.decode(text)
+        assertEquals(2, migrated.version)
+        assertEquals(16, migrated.hives.size)
+        for (h in migrated.hives) {
+            val slot = if (h.id == CENTER_HIVE_ID) CENTER_SLOT else spec.fillOrder[h.id]
+            assertEquals(Arrangement.cellOfSlot(spec, slot), h.cell)
+        }
+        assertEquals(1.3f, migrated.hive(CENTER_HIVE_ID).sizeScale, 0.001f)
+        assertEquals(0xFF000003, migrated.hive(3).color)
+        assertEquals(v1.combos, migrated.combos)
+        // Saved again, it is a normal version 2 file.
+        assertEquals(migrated, ConfigCodec.decode(ConfigCodec.encode(migrated)))
+    }
+
+    /** A literal file written by version 1 of the app. */
+    @Test
+    fun literalVersion1FileImports() {
+        val text = """{"version":1,"hives":[{"id":0,"slot":5,"tapAction":{"type":"app","appKey":"com.a/.A","label":"A"}},
+            {"id":15,"slot":0,"color":4279506207}],"layout":{"preset":"HONEYCOMB","centerScale":1.2},
+            "music":{"enabled":true}}"""
+        val c = ConfigCodec.decode(text)
+        assertEquals(16, c.hives.size)
+        assertEquals(Arrangement.cellOfSlot(LayoutPresets.HONEYCOMB, 5), c.hive(0).cell)
+        assertEquals(Cell.ORIGIN, c.hive(CENTER_HIVE_ID).cell)
+        assertTrue(c.music.enabled)
     }
 
     private fun TestScope.state(file: File, debounce: Long = 400) = PersistedState(

@@ -1,6 +1,8 @@
 package com.hexa.core.model
 
+import com.hexa.core.layout.Arrangement
 import com.hexa.core.layout.LayoutPresets
+import com.hexa.core.layout.at
 
 object DefaultConfig {
 
@@ -14,18 +16,19 @@ object DefaultConfig {
     const val CENTER_COLOR = 0xFF14151F
 
     fun hives(preset: LayoutPreset = LayoutPreset.HONEYCOMB): List<HiveConfig> {
-        val order = LayoutPresets.of(preset).fillOrder
+        val spec = LayoutPresets.of(preset)
+        val order = spec.fillOrder
         val regular = (0 until REGULAR_HIVE_COUNT).map { id ->
-            HiveConfig(id = id, slot = order[id], color = PALETTE[id % PALETTE.size], opacity = 0.82f)
+            HiveConfig(id = id, color = PALETTE[id % PALETTE.size], opacity = 0.82f).at(Arrangement.cellOfSlot(spec, order[id])!!)
         }
         val center = HiveConfig(
             id = CENTER_HIVE_ID,
-            slot = CENTER_SLOT,
             color = CENTER_COLOR,
             opacity = 0.9f,
+            sizeScale = 1.15f,
             outlineWidth = 1.5f,
             outlineColor = 0xFFB388FF,
-        )
+        ).at(Arrangement.cellOfSlot(spec, CENTER_SLOT)!!)
         return regular + center
     }
 }

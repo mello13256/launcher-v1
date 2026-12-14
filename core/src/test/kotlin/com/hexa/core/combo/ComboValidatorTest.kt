@@ -18,7 +18,7 @@ class ComboValidatorTest {
     fun rejectsTooShortTooLongAndUnknownHives() {
         assertTrue(ComboIssue.TooShort in ComboValidator.errors(c("x", 1), emptyList()))
         assertTrue(ComboIssue.TooLong in ComboValidator.errors(c("x", 1, 2, 3, 4, 5, 6, 7), emptyList()))
-        assertTrue(ComboIssue.UnknownHive in ComboValidator.errors(c("x", 1, 42), emptyList()))
+        assertTrue(ComboIssue.UnknownHive in ComboValidator.errors(c("x", 1, 42), emptyList(), hiveIds = (0..15).toSet()))
     }
 
     @Test

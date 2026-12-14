@@ -2,7 +2,6 @@ package com.hexa.core.combo
 
 import com.hexa.core.model.ComboConfig
 import com.hexa.core.model.LauncherAction
-import com.hexa.core.model.TOTAL_HIVES
 
 sealed interface ComboIssue {
     val message: String
@@ -50,11 +49,12 @@ sealed interface ComboWarning {
 
 object ComboValidator {
 
-    fun errors(candidate: ComboConfig, existing: List<ComboConfig>): List<ComboIssue> {
+    /** [hiveIds] are the hives that exist now; null skips that check. */
+    fun errors(candidate: ComboConfig, existing: List<ComboConfig>, hiveIds: Set<Int>? = null): List<ComboIssue> {
         val issues = ArrayList<ComboIssue>()
         if (candidate.hives.size < ComboMatcher.MIN_LENGTH) issues += ComboIssue.TooShort
         if (candidate.hives.size > ComboMatcher.MAX_LENGTH) issues += ComboIssue.TooLong
-        if (candidate.hives.any { it !in 0 until TOTAL_HIVES }) issues += ComboIssue.UnknownHive
+        if (hiveIds != null && candidate.hives.any { it !in hiveIds }) issues += ComboIssue.UnknownHive
         when (candidate.action) {
             LauncherAction.None -> issues += ComboIssue.NoAction
             is LauncherAction.RunCombo -> issues += ComboIssue.RecursiveAction

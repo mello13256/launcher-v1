@@ -2,19 +2,26 @@ package com.hexa.core.model
 
 import kotlinx.serialization.Serializable
 
-/** Number of regular hives in the composition (ids 0..14). */
+/** Number of regular hives in the default composition (ids 0..14). */
 const val REGULAR_HIVE_COUNT = 15
 
-/** Id of the special, slightly larger centre hive (the "16th hive"). */
+/** Id of the hive placed in the middle of the default composition (a little larger than the others). */
 const val CENTER_HIVE_ID = 15
 
-/** Total configurable hives in the composition (15 regular + centre). */
+/** Hives in the default composition (15 regular + centre). Users can add and delete hives freely. */
 const val TOTAL_HIVES = 16
 
-/** The centre hive always occupies slot 0, which every layout preset puts at the origin. */
+/** Upper bound for the number of hives, to keep the home screen fast. */
+const val MAX_HIVES = 60
+
+/** Slot of the centre in the version 1 presets (still read when migrating old files). */
 const val CENTER_SLOT = 0
 
-const val CONFIG_VERSION = 1
+/**
+ * 1: hives in fixed preset slots. 2: hives anywhere on a free hexagonal grid ([HiveConfig.q],
+ * [HiveConfig.r]); version 1 files are migrated when read.
+ */
+const val CONFIG_VERSION = 2
 
 /**
  * The full, persisted launcher configuration. Everything the user can customise lives here,
@@ -32,10 +39,15 @@ data class LauncherConfig(
     val animation: AnimationSettings = AnimationSettings(),
     val interaction: InteractionSettings = InteractionSettings(),
     val background: BackgroundConfig = BackgroundConfig(),
+    val widgets: List<WidgetConfig> = emptyList(),
+    val widgetStyle: WidgetStyle = WidgetStyle(),
 ) {
     fun hive(id: Int): HiveConfig = hives.first { it.id == id }
 
-    fun hiveAtSlot(slot: Int): HiveConfig? = hives.firstOrNull { it.slot == slot }
+    fun hiveOrNull(id: Int): HiveConfig? = hives.firstOrNull { it.id == id }
+
+    /** The hive occupying grid cell ([q], [r]), if any. */
+    fun hiveAt(q: Int, r: Int): HiveConfig? = hives.firstOrNull { it.q == q && it.r == r }
 
     fun combo(id: String): ComboConfig? = combos.firstOrNull { it.id == id }
 
@@ -80,7 +92,14 @@ data class ImageConfig(
 @Serializable
 data class HiveConfig(
     val id: Int,
-    val slot: Int,
+    /** Version 1 preset slot. Only read when migrating; -1 in version 2 files. */
+    val slot: Int = -1,
+    /**
+     * Axial coordinates of the hive's cell on the home grid (pointy-top hexagons; q grows to the
+     * right, r downwards; (0, 0) is the middle of the home screen). Null only before migration.
+     */
+    val q: Int? = null,
+    val r: Int? = null,
     val tapAction: LauncherAction = LauncherAction.None,
     val longPressAction: LauncherAction = LauncherAction.None,
     /** ARGB colour of the hexagon fill. Alpha is controlled separately by [opacity]. */
@@ -91,7 +110,7 @@ data class HiveConfig(
     val image: ImageConfig? = null,
     /** Icon size relative to the hexagon, 0.3..0.9. */
     val iconScale: Float = 0.56f,
-    /** Hexagon size relative to its slot, 0.6..1.0. */
+    /** Hexagon size relative to its cell, 0.5..1.8 (larger hives may cover their neighbours). */
     val sizeScale: Float = 1f,
     /** Outline width in dp, 0 disables it. */
     val outlineWidth: Float = 0f,
@@ -105,10 +124,11 @@ enum class LayoutPreset { HONEYCOMB, TOWER, RING }
 
 @Serializable
 data class LayoutConfig(
+    /** Version 1 preset; positions now live in each hive. Kept to migrate old files. */
     val preset: LayoutPreset = LayoutPreset.HONEYCOMB,
     /** Gap between hexagons relative to the hexagon radius, 0..0.3. */
     val gap: Float = 0.07f,
-    /** Size of the centre hive relative to the regular hives, 1..1.4. */
+    /** Version 1 size of the centre hive (now each hive has its own size). Kept to migrate old files. */
     val centerScale: Float = 1.2f,
     /** Corner rounding relative to the radius, 0..0.35. */
     val cornerRadius: Float = 0.14f,
@@ -118,6 +138,11 @@ data class LayoutConfig(
     val verticalBias: Float = 0f,
     /** Maximum hexagon radius in dp, prevents giant hexagons on tablets. */
     val maxRadiusDp: Float = 72f,
+    /**
+     * Size of one grid cell (hexagon radius including its share of the gap) in dp. The whole
+     * composition shrinks automatically when it would not fit the screen.
+     */
+    val cellDp: Float = 44f,
 )
 
 @Serializable
@@ -161,7 +186,13 @@ data class ComboSettings(
 }
 
 @Serializable
-enum class SearchPosition { BOTTOM, TOP }
+enum class SearchPosition {
+    BOTTOM,
+    TOP,
+
+    /** Anywhere: [SearchSettings.freeY] gives the vertical position. */
+    FREE,
+}
 
 @Serializable
 data class SearchSettings(
@@ -176,6 +207,12 @@ data class SearchSettings(
     val rankByUsage: Boolean = true,
     val swipeUpOpensSearch: Boolean = true,
     val maxResults: Int = 12,
+    /** False removes the search bar from the home screen (swipe up still opens search). */
+    val barVisible: Boolean = true,
+    /** Opacity of the bar, 0 (invisible, still tappable) .. 1. */
+    val barOpacity: Float = 1f,
+    /** Vertical position with [SearchPosition.FREE]: 0 top .. 1 bottom of the screen. */
+    val freeY: Float = 0.9f,
 )
 
 @Serializable
@@ -186,7 +223,8 @@ enum class MusicTapAction { EXPAND, PLAY_PAUSE }
 
 @Serializable
 data class MusicSettings(
-    val enabled: Boolean = true,
+    /** Still in development: off by default. */
+    val enabled: Boolean = false,
     val corner: Corner = Corner.TOP_END,
     val tapAction: MusicTapAction = MusicTapAction.EXPAND,
     val color: Long = 0xFF1E1B2E,
@@ -204,6 +242,12 @@ data class AnimationSettings(
     /** Multiplier for UI animation durations, 0.5..1.5. */
     val speed: Float = 1f,
     val launchAnimation: LaunchAnimation = LaunchAnimation.REVEAL_FROM_HIVE,
+    /** Hives glide to their new cell when moved, added or removed (never delays a touch). */
+    val moves: Boolean = true,
+    /** Cross-fades between settings tabs and edit-mode panels. */
+    val transitions: Boolean = true,
+    /** Soft glow on the selected hives in edit mode. */
+    val selectionGlow: Boolean = true,
 )
 
 @Serializable
@@ -218,7 +262,19 @@ data class InteractionSettings(
     /** Blocks entering edit mode from the home screen (only from settings). */
     val lockLayout: Boolean = false,
     val haptics: Boolean = true,
-)
+    /**
+     * How long a finger must stay down to count as a long press, in ms. Never shorter than the
+     * system value: some phones report very short times, which turned plain taps into long presses.
+     */
+    val holdMs: Int = 600,
+    /** Long press on a hive without its own long-press action opens the hive editor. */
+    val hiveLongPressEdits: Boolean = false,
+) {
+    companion object {
+        const val MIN_HOLD_MS = 400
+        const val MAX_HOLD_MS = 1500
+    }
+}
 
 @Serializable
 enum class BackgroundMode { WALLPAPER, COLOR, IMAGE }
@@ -230,4 +286,33 @@ data class BackgroundConfig(
     val image: ImageConfig? = null,
     /** Darkening over the background, 0..0.8, helps hive legibility. */
     val dim: Float = 0.15f,
+)
+
+/**
+ * An Android widget placed on the home screen. The rectangle is in fractions of the home area
+ * (0..1), so it adapts to rotation and other screen sizes.
+ */
+@Serializable
+data class WidgetConfig(
+    val id: String,
+    /** AppWidgetHost id; only valid on the device that created it (re-added after a restore). */
+    val appWidgetId: Int,
+    /** Flattened ComponentName of the provider. */
+    val provider: String,
+    val label: String = "",
+    val x: Float = 0.05f,
+    val y: Float = 0.05f,
+    val w: Float = 0.9f,
+    val h: Float = 0.2f,
+)
+
+@Serializable
+data class WidgetStyle(
+    /** Blurred glass behind widgets. */
+    val blur: Boolean = true,
+    /** Blur strength in dp, 4..40. */
+    val blurRadiusDp: Float = 18f,
+    /** Tint of the glass, 0..1. */
+    val glassOpacity: Float = 0.35f,
+    val cornerDp: Float = 22f,
 )

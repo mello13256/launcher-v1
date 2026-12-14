@@ -1,14 +1,21 @@
 package com.hexa.core.persist
 
 import com.hexa.core.combo.ComboMatcher
+import com.hexa.core.layout.Arrangement
+import com.hexa.core.layout.Cell
 import com.hexa.core.layout.LayoutPresets
+import com.hexa.core.layout.at
+import com.hexa.core.layout.cell
 import com.hexa.core.model.CENTER_HIVE_ID
 import com.hexa.core.model.CENTER_SLOT
+import com.hexa.core.model.CONFIG_VERSION
 import com.hexa.core.model.ComboSettings
 import com.hexa.core.model.DefaultConfig
 import com.hexa.core.model.HiveConfig
+import com.hexa.core.model.InteractionSettings
 import com.hexa.core.model.LauncherAction
 import com.hexa.core.model.LauncherConfig
+import com.hexa.core.model.MAX_HIVES
 import com.hexa.core.model.TOTAL_HIVES
 import kotlinx.serialization.json.Json
 
@@ -28,41 +35,41 @@ object ConfigCodec {
     fun decode(text: String): LauncherConfig = sanitize(json.decodeFromString(LauncherConfig.serializer(), text))
 
     /**
-     * Repairs anything that would break the UI: missing/duplicated hives, slots outside the preset,
-     * combinations pointing at nonexistent hives, out-of-range numbers. Never drops valid data.
+     * Repairs anything that would break the UI: duplicated hive ids or cells, combinations pointing
+     * at nonexistent hives, out-of-range numbers. Never drops valid data. Version 1 files (hives in
+     * fixed preset slots, exported by older versions) are migrated to the free grid here, so an old
+     * backup imports into this version with every hive where it was.
      */
     fun sanitize(config: LauncherConfig): LauncherConfig {
-        val spec = LayoutPresets.of(config.layout.preset)
-        val defaults = DefaultConfig.hives(config.layout.preset).associateBy { it.id }
+        val migrated = if (config.version < 2 || config.hives.any { it.q == null || it.r == null }) migrateV1(config) else config
 
-        val byId = LinkedHashMap<Int, HiveConfig>()
-        for (h in config.hives) if (h.id in 0 until TOTAL_HIVES && h.id !in byId) byId[h.id] = clampHive(h)
-        for (id in 0 until TOTAL_HIVES) if (id !in byId) byId[id] = defaults.getValue(id)
-
-        val used = HashSet<Int>().apply { add(CENTER_SLOT) }
-        val needsSlot = ArrayList<Int>()
-        for (id in 0 until TOTAL_HIVES) {
-            val h = byId.getValue(id)
-            if (id == CENTER_HIVE_ID) {
-                byId[id] = h.copy(slot = CENTER_SLOT)
-            } else if (h.slot !in 1 until spec.slotCount || !used.add(h.slot)) {
-                needsSlot += id
+        val seen = HashSet<Int>()
+        val hives = ArrayList<HiveConfig>()
+        for (h in migrated.hives) {
+            if (h.id < 0 || !seen.add(h.id) || hives.size >= MAX_HIVES) continue
+            hives += clampHive(h)
+        }
+        // Two hives in one cell: the later one moves to the nearest free cell.
+        val used = HashSet<Cell>()
+        val placed = hives.map { h ->
+            var c = h.cell
+            if (!used.add(c)) {
+                c = Cell.spiral(c, 60).first { it !in used }
+                used += c
             }
+            h.at(c)
         }
-        if (needsSlot.isNotEmpty()) {
-            val free = (spec.fillOrder + (1 until spec.slotCount)).distinct().filter { it !in used }.iterator()
-            for (id in needsSlot) byId[id] = byId.getValue(id).copy(slot = free.next())
-        }
+        val ids = placed.map { it.id }.toSet()
 
         val seenIds = HashSet<String>()
-        val combos = config.combos.filter { c ->
+        val combos = migrated.combos.filter { c ->
             c.hives.size in ComboMatcher.MIN_LENGTH..ComboMatcher.MAX_LENGTH &&
-                c.hives.all { it in 0 until TOTAL_HIVES } &&
+                c.hives.all { it in ids } &&
                 c.action !is LauncherAction.RunCombo &&
                 seenIds.add(c.id)
         }
 
-        val layout = config.layout.let {
+        val layout = migrated.layout.let {
             it.copy(
                 gap = it.gap.coerceIn(0f, 0.3f),
                 centerScale = it.centerScale.coerceIn(1f, 1.4f),
@@ -70,25 +77,77 @@ object ConfigCodec {
                 scale = it.scale.coerceIn(0.6f, 1f),
                 verticalBias = it.verticalBias.coerceIn(-1f, 1f),
                 maxRadiusDp = it.maxRadiusDp.coerceIn(32f, 160f),
+                cellDp = it.cellDp.coerceIn(24f, 90f),
             )
         }
-        return config.copy(
-            hives = (0 until TOTAL_HIVES).map { byId.getValue(it) },
+        val widgetIds = HashSet<String>()
+        val widgets = migrated.widgets.filter { widgetIds.add(it.id) }.map { w ->
+            val ww = w.w.coerceIn(0.1f, 1f)
+            val wh = w.h.coerceIn(0.05f, 1f)
+            w.copy(w = ww, h = wh, x = w.x.coerceIn(0f, 1f - ww), y = w.y.coerceIn(0f, 1f - wh))
+        }
+        return migrated.copy(
+            version = CONFIG_VERSION,
+            hives = placed,
             combos = combos,
             layout = layout,
-            comboSettings = config.comboSettings.copy(
-                windowMs = config.comboSettings.windowMs.coerceIn(ComboSettings.MIN_WINDOW_MS, ComboSettings.MAX_WINDOW_MS),
+            widgets = widgets,
+            widgetStyle = migrated.widgetStyle.let {
+                it.copy(
+                    blurRadiusDp = it.blurRadiusDp.coerceIn(4f, 40f),
+                    glassOpacity = it.glassOpacity.coerceIn(0f, 1f),
+                    cornerDp = it.cornerDp.coerceIn(0f, 40f),
+                )
+            },
+            comboSettings = migrated.comboSettings.copy(
+                windowMs = migrated.comboSettings.windowMs.coerceIn(ComboSettings.MIN_WINDOW_MS, ComboSettings.MAX_WINDOW_MS),
             ),
-            animation = config.animation.copy(speed = config.animation.speed.coerceIn(0.5f, 1.5f)),
-            background = config.background.copy(dim = config.background.dim.coerceIn(0f, 0.8f)),
-            search = config.search.copy(maxResults = config.search.maxResults.coerceIn(3, 30)),
+            animation = migrated.animation.copy(speed = migrated.animation.speed.coerceIn(0.5f, 1.5f)),
+            background = migrated.background.copy(dim = migrated.background.dim.coerceIn(0f, 0.8f)),
+            search = migrated.search.copy(
+                maxResults = migrated.search.maxResults.coerceIn(3, 30),
+                barOpacity = migrated.search.barOpacity.coerceIn(0f, 1f),
+                freeY = migrated.search.freeY.coerceIn(0f, 1f),
+            ),
+            interaction = migrated.interaction.copy(
+                holdMs = migrated.interaction.holdMs.coerceIn(InteractionSettings.MIN_HOLD_MS, InteractionSettings.MAX_HOLD_MS),
+            ),
         )
+    }
+
+    /**
+     * Version 1 → 2: each hive's preset slot becomes its cell on the free grid (same picture as
+     * before), the centre hive keeps its larger size, and missing hives of the old fixed set are
+     * restored where the preset put them.
+     */
+    private fun migrateV1(config: LauncherConfig): LauncherConfig {
+        val spec = LayoutPresets.of(config.layout.preset)
+        val defaults = DefaultConfig.hives(config.layout.preset).associateBy { it.id }
+        val byId = LinkedHashMap<Int, HiveConfig>()
+        for (h in config.hives) if (h.id !in byId) byId[h.id] = h
+        if (config.version < 2) for (id in 0 until TOTAL_HIVES) if (id !in byId) byId[id] = defaults.getValue(id)
+        val used = HashSet<Cell>()
+        val hives = byId.values.map { h ->
+            if (h.q != null && h.r != null) return@map h.also { used += it.cell }
+            val slot = if (h.id == CENTER_HIVE_ID && config.version < 2) CENTER_SLOT else h.slot
+            val cell = Arrangement.cellOfSlot(spec, slot)?.takeIf { it !in used }
+                ?: defaults[h.id]?.cell?.takeIf { it !in used }
+                ?: Cell.spiral(Cell.ORIGIN, 60).first { it !in used }
+            used += cell
+            val size = if (h.id == CENTER_HIVE_ID && config.version < 2) {
+                (h.sizeScale * config.layout.centerScale.coerceIn(1f, 1.4f)).coerceIn(0.5f, 1.8f)
+            } else {
+                h.sizeScale
+            }
+            h.copy(slot = -1, sizeScale = size).at(cell)
+        }
+        return config.copy(version = CONFIG_VERSION, hives = hives)
     }
 
     private fun clampHive(h: HiveConfig) = h.copy(
         opacity = h.opacity.coerceIn(0f, 1f),
         iconScale = h.iconScale.coerceIn(0.3f, 0.9f),
-        sizeScale = h.sizeScale.coerceIn(0.6f, 1f),
+        sizeScale = h.sizeScale.coerceIn(0.5f, 1.8f),
         outlineWidth = h.outlineWidth.coerceIn(0f, 6f),
         image = h.image?.let { it.copy(zoom = it.zoom.coerceIn(1f, 4f), offsetX = it.offsetX.coerceIn(-1f, 1f), offsetY = it.offsetY.coerceIn(-1f, 1f)) },
     )
