@@ -78,6 +78,18 @@ class ArrangementTest {
     }
 
     @Test
+    fun joinInsideAFullHoneycombSwapsNeighboursOut() {
+        // Hive 0 is surrounded by other hives: joining the last one still puts it next to hive 0.
+        val last = base.hives.maxOf { it.id }
+        val joined = Arrangement.join(base, listOf(0, last), fits)
+        assertEquals(base.hive(0).cell, joined.hive(0).cell)
+        assertEquals(1, joined.hive(0).cell.distance(joined.hive(last).cell))
+        assertEquals(joined.hives.size, cells(joined).toSet().size)
+        // Only the joined hive and the one it swapped with moved.
+        assertEquals(2, base.hives.count { h -> joined.hive(h.id).cell != h.cell })
+    }
+
+    @Test
     fun addPutsANewEmptyHiveInTheNearestFreeCell() {
         val r = Arrangement.add(base, Cell.ORIGIN, fits) as Arrangement.AddResult.Added
         val added = r.config.hive(r.hiveId)
@@ -110,5 +122,15 @@ class ArrangementTest {
         assertEquals(base.hive(0).cell, c.hive(0).cell)
         assertEquals(base.hive(1).tapAction, c.hive(0).tapAction)
         assertEquals(listOf(1, 0), c.combos.single().hives)
+    }
+
+    @Test
+    fun honeycombGathersEveryHiveAroundTheMiddle() {
+        val scattered = moved(Arrangement.move(base, 3, Cell(4, -5), fits))
+        val c = Arrangement.honeycomb(scattered)
+        assertEquals(Cell.ORIGIN, c.hive(15).cell)
+        assertEquals(c.hives.size, cells(c).toSet().size)
+        assertTrue(c.hives.all { it.cell.distance(Cell.ORIGIN) <= 3 })
+        assertEquals(scattered.hives.map { it.copy(q = null, r = null) }, c.hives.map { it.copy(q = null, r = null) })
     }
 }

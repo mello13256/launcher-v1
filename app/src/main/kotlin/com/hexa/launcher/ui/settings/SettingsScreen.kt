@@ -71,46 +71,139 @@ import com.hexa.launcher.ui.edit.ActionPickerDialog
 import com.hexa.launcher.ui.edit.ColorPicker
 import com.hexa.launcher.ui.edit.ComboEditorDialog
 import com.hexa.launcher.ui.edit.ComboListDialog
+import com.hexa.launcher.HomeRequest
+import com.hexa.launcher.ui.hex.Glyph
 import com.hexa.launcher.ui.theme.HexaColors
+import com.hexa.launcher.ui.theme.LocalAnim
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.hexa.core.model.InteractionSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val TABS = listOf(
+    HexTab("hives", "Colmeias", null, "⬢"),
+    HexTab("look", "Aspeto", Glyph.EDIT, "A"),
+    HexTab("combos", "Combinações", Glyph.PLUS, "C"),
+    HexTab("search", "Pesquisa", Glyph.SEARCH, "P"),
+    HexTab("widgets", "Widgets", null, "W"),
+    HexTab("gestures", "Gestos", null, "G"),
+    HexTab("security", "Segurança", Glyph.ALERT, "S"),
+    HexTab("games", "Jogos", Glyph.PLAY, "J"),
+    HexTab("presets", "Predefinições", null, "★"),
+    HexTab("system", "Sistema", Glyph.GEAR, "i"),
+)
+
+/**
+ * Settings, one tab per topic, chosen in the hexagon bar at the bottom. Every change applies
+ * immediately and is saved automatically.
+ */
 @Composable
 fun SettingsScreen(editor: EditorModel, activity: SettingsActivity, onClose: () -> Unit) {
     val config by editor.config.collectAsState()
     val update = editor::update
+    var tab by rememberSaveable { mutableStateOf(TABS.first().key) }
+    val anim = LocalAnim.current
+    val current = TABS.first { it.key == tab }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(HexaColors.Background)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Definições do Hexa", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onClose) { Text("Fechar") }
+    Box(Modifier.fillMaxSize().background(HexaColors.Background)) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                HexMark(HexaColors.Accent)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(current.label, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Definições do Hexa", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+                }
+                TextButton(onClick = onClose) { Text("Fechar") }
+            }
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    if (anim.enabled && config.animation.transitions) {
+                        fadeIn(tween(anim.duration(180))) togetherWith fadeOut(tween(anim.duration(120)))
+                    } else {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                label = "tab",
+            ) { key ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    when (key) {
+                        "hives" -> HivesTab(editor, config, update, activity)
+                        "look" -> LookTab(editor, config, update)
+                        "combos" -> SettingsCard { CombosSection(editor, config, update) }
+                        "search" -> SettingsCard { SearchSection(config, update) }
+                        "widgets" -> WidgetsTab(editor, config, update, activity)
+                        "gestures" -> SettingsCard { InteractionSection(config, update) }
+                        "security" -> SecurityTab(editor, activity)
+                        "games" -> GamesTab(activity)
+                        "presets" -> PresetsTab(editor, activity)
+                        "system" -> SystemTab(editor, activity)
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+            HexTabBar(TABS, tab, { tab = it })
         }
-        DefaultHomeSection(activity)
-        CombosSection(editor, config, update)
-        LayoutSection(editor, config, update)
-        CenterSection(editor, config)
-        BackgroundSection(editor, config, update)
-        SearchSection(config, update)
-        MusicSection(editor, config, update)
-        AnimationSection(config, update)
-        InteractionSection(config, update)
-        PerformanceSection(editor)
-        BackupSection(editor, activity)
-        Spacer(Modifier.height(12.dp))
-        Hint("Hexa ${BuildConfig.VERSION_NAME} · tudo guardado localmente, sem contas nem Internet.")
     }
 }
 
 @Composable
-private fun DefaultHomeSection(activity: SettingsActivity) {
+private fun HivesTab(editor: EditorModel, config: LauncherConfig, update: ((LauncherConfig) -> LauncherConfig) -> Unit, activity: SettingsActivity) {
+    val l = config.layout
+    SettingsCard("Organizar no ecrã") {
+        Hint(
+            "${config.hives.size} colmeias. No modo de edição: arrasta uma colmeia para qualquer lugar; mantém o dedo numa colmeia " +
+                "para selecionar várias e mudá-las de uma vez, movê-las em grupo, juntá-las ou apagá-las. “+ Colmeia” acrescenta uma nova.",
+        )
+        Button(onClick = { activity.goHome(HomeRequest.Edit) }) { Text("Editar colmeias no ecrã inicial") }
+    }
+    SettingsCard("Tamanho e forma") {
+        LabeledSlider("Tamanho base das colmeias", l.cellDp, 28f..80f, "${l.cellDp.toInt()} dp", { v -> update { it.copy(layout = it.layout.copy(cellDp = v)) } })
+        Hint("Cada colmeia pode ainda ser maior ou menor no seu editor. Se não couberem no ecrã, encolhem todas por igual.")
+        LabeledSlider("Espaço entre colmeias", l.gap, 0f..0.3f, "${(l.gap * 100).toInt()}%", { v -> update { it.copy(layout = it.layout.copy(gap = v)) } })
+        LabeledSlider("Arredondamento dos cantos", l.cornerRadius, 0f..0.35f, "${(l.cornerRadius * 100).toInt()}%", { v -> update { it.copy(layout = it.layout.copy(cornerRadius = v)) } })
+        LabeledSlider("Tamanho máximo em tablets", l.maxRadiusDp, 40f..120f, "${l.maxRadiusDp.toInt()} dp", { v -> update { it.copy(layout = it.layout.copy(maxRadiusDp = v)) } })
+    }
+    var confirm by remember { mutableStateOf(false) }
+    SettingsCard("Disposição inicial") {
+        Hint("Volta a pôr as colmeias que existem no favo original (as aplicações, cores e combinações mantêm-se).")
+        OutlinedButton(onClick = { confirm = true }) { Text("Reorganizar em favo") }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Reorganizar em favo?") },
+            text = { Text("Todas as colmeias voltam a ficar juntas no centro do ecrã.") },
+            confirmButton = { TextButton(onClick = { confirm = false; update { com.hexa.core.layout.Arrangement.honeycomb(it) } }) { Text("Reorganizar") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun LookTab(editor: EditorModel, config: LauncherConfig, update: ((LauncherConfig) -> LauncherConfig) -> Unit) {
+    SettingsCard { BackgroundSection(editor, config, update) }
+    SettingsCard { AnimationSection(config, update) }
+}
+
+@Composable
+internal fun DefaultHomeSection(activity: SettingsActivity) {
     var isDefault by remember { mutableStateOf(activity.isDefaultHome()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { isDefault = activity.isDefaultHome() }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -168,46 +261,6 @@ private fun CombosSection(editor: EditorModel, config: LauncherConfig, update: (
 }
 
 @Composable
-private fun LayoutSection(editor: EditorModel, config: LauncherConfig, update: ((LauncherConfig) -> LauncherConfig) -> Unit) {
-    val l = config.layout
-    SectionTitle("Disposição")
-    ChoiceChips(
-        listOf(LayoutPreset.HONEYCOMB to "Favo (4 colunas)", LayoutPreset.TOWER to "Torre (3 colunas)", LayoutPreset.RING to "Anel"),
-        l.preset,
-        { p -> editor.changePreset(p) },
-    )
-    Hint("Cada disposição tem mais posições do que colmeias: no modo de edição arrasta as colmeias para escolher onde ficam os espaços livres.")
-    LabeledSlider("Espaço entre colmeias", l.gap, 0f..0.3f, "${(l.gap * 100).toInt()}%", { v -> update { it.copy(layout = it.layout.copy(gap = v)) } })
-    LabeledSlider("Tamanho da colmeia central", l.centerScale, 1f..1.4f, "${(l.centerScale * 100).toInt()}%", { v -> update { it.copy(layout = it.layout.copy(centerScale = v)) } })
-    LabeledSlider("Arredondamento dos cantos", l.cornerRadius, 0f..0.35f, "${(l.cornerRadius * 100).toInt()}%", { v -> update { it.copy(layout = it.layout.copy(cornerRadius = v)) } })
-    LabeledSlider("Escala da composição", l.scale, 0.6f..1f, "${(l.scale * 100).toInt()}%", { v -> update { it.copy(layout = it.layout.copy(scale = v)) } })
-    LabeledSlider("Tamanho máximo das colmeias", l.maxRadiusDp, 40f..120f, "${l.maxRadiusDp.toInt()} dp", { v -> update { it.copy(layout = it.layout.copy(maxRadiusDp = v)) } })
-    LabeledSlider("Posição vertical", l.verticalBias, -1f..1f, when {
-        l.verticalBias < -0.33f -> "Em cima"
-        l.verticalBias > 0.33f -> "Em baixo"
-        else -> "Centro"
-    }, { v -> update { it.copy(layout = it.layout.copy(verticalBias = v)) } })
-}
-
-@Composable
-private fun CenterSection(editor: EditorModel, config: LauncherConfig) {
-    var picking by remember { mutableStateOf(false) }
-    val center = config.hive(CENTER_HIVE_ID)
-    SectionTitle("Colmeia central")
-    ValueRow("Ao tocar", editor.actionLabel(center.tapAction).ifEmpty { "Nenhuma ação" }, onClick = { picking = true })
-    ColorPicker(center.color) { c -> editor.updateHive(CENTER_HIVE_ID) { it.copy(color = c) } }
-    LabeledSlider("Opacidade", center.opacity, 0f..1f, "${(center.opacity * 100).toInt()}%", { v -> editor.updateHive(CENTER_HIVE_ID) { it.copy(opacity = v) } })
-    Hint("Imagem, contorno e toque longo da colmeia central: modo de edição → tocar na colmeia central.")
-    if (picking) {
-        ActionPickerDialog(
-            editor, "Colmeia central", allowCombo = true, allowNone = true,
-            onPick = { a -> editor.setTapAction(CENTER_HIVE_ID, a); picking = false },
-            onDismiss = { picking = false },
-        )
-    }
-}
-
-@Composable
 private fun BackgroundSection(editor: EditorModel, config: LauncherConfig, update: ((LauncherConfig) -> LauncherConfig) -> Unit) {
     val bg = config.background
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -247,8 +300,30 @@ private fun BackgroundSection(editor: EditorModel, config: LauncherConfig, updat
 private fun SearchSection(config: LauncherConfig, update: ((LauncherConfig) -> LauncherConfig) -> Unit) {
     val s = config.search
     fun set(t: (com.hexa.core.model.SearchSettings) -> com.hexa.core.model.SearchSettings) = update { it.copy(search = t(it.search)) }
+    SectionTitle("Barra de pesquisa")
+    SwitchRow("Mostrar a barra no ecrã inicial", s.barVisible, { v -> set { it.copy(barVisible = v) } }, "Sem a barra, desliza para cima no ecrã inicial para pesquisar.")
+    if (s.barVisible) {
+        ChoiceChips(
+            listOf(SearchPosition.BOTTOM to "Em baixo", SearchPosition.TOP to "Em cima", SearchPosition.FREE to "Livre"),
+            s.position,
+            { p -> set { it.copy(position = p) } },
+        )
+        if (s.position == SearchPosition.FREE) {
+            LabeledSlider("Altura no ecrã", s.freeY, 0f..1f, "${(s.freeY * 100).toInt()}%", { v -> set { it.copy(freeY = v) } })
+        }
+        Hint("No modo de edição também podes arrastar a barra para cima ou para baixo.")
+        LabeledSlider(
+            "Visibilidade", s.barOpacity, 0f..1f,
+            when {
+                s.barOpacity < 0.05f -> "Invisível"
+                s.barOpacity < 0.6f -> "Semi-invisível"
+                else -> "${(s.barOpacity * 100).toInt()}%"
+            },
+            { v -> set { it.copy(barOpacity = v) } },
+        )
+        if (s.barOpacity < 0.05f) Hint("Invisível mas continua a funcionar: toca onde ela está para pesquisar.")
+    }
     SectionTitle("Pesquisa")
-    ChoiceChips(listOf(SearchPosition.BOTTOM to "Barra em baixo", SearchPosition.TOP to "Barra em cima"), s.position, { p -> set { it.copy(position = p) } })
     SwitchRow("Abrir o teclado automaticamente", s.autoKeyboard, { v -> set { it.copy(autoKeyboard = v) } })
     SwitchRow("Tecla Enter abre o primeiro resultado", s.enterOpensFirst, { v -> set { it.copy(enterOpensFirst = v) } })
     SwitchRow("Abrir automaticamente quando só há um resultado", s.autoLaunchSingle, { v -> set { it.copy(autoLaunchSingle = v) } }, "Mais rápido, mas pode abrir uma app antes de acabares de escrever.")
@@ -260,7 +335,7 @@ private fun SearchSection(config: LauncherConfig, update: ((LauncherConfig) -> L
 }
 
 @Composable
-private fun MusicSection(editor: EditorModel, config: LauncherConfig, update: ((LauncherConfig) -> LauncherConfig) -> Unit) {
+internal fun MusicSection(editor: EditorModel, config: LauncherConfig, update: ((LauncherConfig) -> LauncherConfig) -> Unit) {
     val m = config.music
     val music = editor.graph.music
     var access by remember { mutableStateOf(music.hasAccess()) }
@@ -268,8 +343,12 @@ private fun MusicSection(editor: EditorModel, config: LauncherConfig, update: ((
     val context = androidx.compose.ui.platform.LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = music.hasAccess() }
     fun set(t: (com.hexa.core.model.MusicSettings) -> com.hexa.core.model.MusicSettings) = update { it.copy(music = t(it.music)) }
-    SectionTitle("Widget de música")
-    SwitchRow("Mostrar colmeia de música", m.enabled, { v -> set { it.copy(enabled = v) } })
+    SectionTitle("Widget de música (em desenvolvimento)")
+    SwitchRow(
+        "Mostrar colmeia de música (em desenvolvimento)", m.enabled, { v -> set { it.copy(enabled = v) } },
+        "Ainda em desenvolvimento: está desligado por omissão e pode não funcionar em todos os leitores.",
+    )
+    if (!m.enabled) return
     ChoiceChips(
         listOf(Corner.TOP_START to "Cima ←", Corner.TOP_END to "Cima →", Corner.BOTTOM_START to "Baixo ←", Corner.BOTTOM_END to "Baixo →"),
         m.corner,
@@ -319,6 +398,9 @@ private fun AnimationSection(config: LauncherConfig, update: ((LauncherConfig) -
     SectionTitle("Animações")
     SwitchRow("Animações da interface", a.enabled, { v -> set { it.copy(enabled = v) } }, "Desligadas, tudo muda instantaneamente.")
     LabeledSlider("Duração", a.speed, 0.5f..1.5f, "${(a.speed * 100).toInt()}%", { v -> set { it.copy(speed = v) } }, enabled = a.enabled)
+    SwitchRow("Colmeias deslizam ao mudar de lugar", a.moves, { v -> set { it.copy(moves = v) } }, "Também ao adicionar colmeias. Nunca atrasa um toque.", enabled = a.enabled)
+    SwitchRow("Transições suaves entre separadores e painéis", a.transitions, { v -> set { it.copy(transitions = v) } }, enabled = a.enabled)
+    SwitchRow("Brilho nas colmeias selecionadas", a.selectionGlow, { v -> set { it.copy(selectionGlow = v) } }, enabled = a.enabled)
     Text("Abertura de aplicações", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
     ChoiceChips(
         listOf(LaunchAnimation.REVEAL_FROM_HIVE to "A partir da colmeia", LaunchAnimation.SYSTEM to "Do sistema", LaunchAnimation.NONE to "Sem animação"),
@@ -331,20 +413,30 @@ private fun AnimationSection(config: LauncherConfig, update: ((LauncherConfig) -
 private fun InteractionSection(config: LauncherConfig, update: ((LauncherConfig) -> LauncherConfig) -> Unit) {
     val i = config.interaction
     fun set(t: (com.hexa.core.model.InteractionSettings) -> com.hexa.core.model.InteractionSettings) = update { it.copy(interaction = t(it.interaction)) }
-    SectionTitle("Interação")
+    SectionTitle("Toques")
     SwitchRow(
         "Disparo imediato ao pressionar",
         i.triggerOnPress,
         { v -> set { it.copy(triggerOnPress = v) } },
         "Colmeias que não iniciam combinações abrem logo ao tocar no ecrã, sem esperar que o dedo levante. Desativa o toque longo nessas colmeias.",
     )
+    LabeledSlider(
+        "Tempo para “manter premido”", i.holdMs.toFloat(),
+        InteractionSettings.MIN_HOLD_MS.toFloat()..InteractionSettings.MAX_HOLD_MS.toFloat(), "${i.holdMs} ms",
+        { v -> set { it.copy(holdMs = (v / 50f).toInt() * 50) } },
+    )
+    Hint("Se um simples toque às vezes é tomado como toque longo (acontece em alguns Xiaomi), aumenta este tempo.")
     SwitchRow("Toque longo no fundo abre a edição", i.longPressEdits, { v -> set { it.copy(longPressEdits = v) } })
+    SwitchRow(
+        "Toque longo numa colmeia abre o seu editor", i.hiveLongPressEdits, { v -> set { it.copy(hiveLongPressEdits = v) } },
+        "Desligado: um toque longo numa colmeia sem ação própria conta como toque normal.",
+    )
     SwitchRow("Bloquear disposição", i.lockLayout, { v -> set { it.copy(lockLayout = v) } }, "Impede entrar no modo de edição a partir do ecrã inicial.")
     SwitchRow("Vibração", i.haptics, { v -> set { it.copy(haptics = v) } })
 }
 
 @Composable
-private fun PerformanceSection(editor: EditorModel) {
+internal fun PerformanceSection(editor: EditorModel) {
     val perf = editor.graph.perf
     var refresh by remember { mutableIntStateOf(0) }
     var memory by remember { mutableStateOf("…") }
@@ -388,7 +480,7 @@ private fun PerformanceSection(editor: EditorModel) {
 }
 
 @Composable
-private fun BackupSection(editor: EditorModel, activity: SettingsActivity) {
+internal fun BackupSection(editor: EditorModel, activity: SettingsActivity) {
     val scope = rememberCoroutineScope()
     var confirmReset by remember { mutableStateOf(false) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -410,7 +502,9 @@ private fun BackupSection(editor: EditorModel, activity: SettingsActivity) {
                     activity.contentResolver.openInputStream(uri)?.use { ConfigCodec.decode(it.readBytes().decodeToString()) }
                 }.getOrNull()
             }
-            if (config != null) {
+            if (config != null && editor.graph.security.value.enabled) {
+                Toast.makeText(activity, "Desativa o bloqueio por padrão antes de importar", Toast.LENGTH_LONG).show()
+            } else if (config != null) {
                 editor.graph.config.set(config)
                 Toast.makeText(activity, "Configuração importada", Toast.LENGTH_SHORT).show()
             } else {
@@ -419,7 +513,10 @@ private fun BackupSection(editor: EditorModel, activity: SettingsActivity) {
         }
     }
     SectionTitle("Cópia de segurança")
-    Hint("Exporta colmeias, combinações e definições para um ficheiro JSON (as imagens personalizadas não são incluídas).")
+    Hint(
+        "Exporta colmeias, combinações e definições para um ficheiro JSON (as imagens personalizadas não são incluídas). " +
+            "Ficheiros exportados por versões anteriores do Hexa também se importam: cada colmeia fica onde estava.",
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { export.launch("hexa-launcher.json") }) { Text("Exportar") }
         OutlinedButton(onClick = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Importar") }
@@ -430,10 +527,13 @@ private fun BackupSection(editor: EditorModel, activity: SettingsActivity) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Repor configuração?") },
-            text = { Text("Todas as colmeias, combinações e definições voltam ao estado inicial.") },
+            text = { Text("Todas as colmeias, combinações e definições voltam ao estado inicial. O bloqueio por padrão também é desativado.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
+                    editor.graph.security.set(com.hexa.core.security.SecurityConfig())
+                    editor.graph.unlock()
+                    editor.config.value.widgets.forEach { editor.graph.widgets.delete(it.appWidgetId) }
                     editor.graph.config.set(FirstRun.fill(activity, LauncherConfig(), editor.apps.value))
                 }) { Text("Repor") }
             },

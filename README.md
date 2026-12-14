@@ -31,16 +31,30 @@ app/    aplicação Android
 
 ## Funcionalidades
 
-- **15 colmeias + colmeia central** (ligeiramente maior, sempre ao centro). Cada colmeia tem a sua
-  ação de toque e de toque longo (app, atalho de app, endereço/URI, combinação, ações do launcher),
-  cor, opacidade, estilo (ícone, imagem, imagem + ícone, só cor), imagem com recorte
-  (preencher/ajustar/esticar, zoom, ponto de foco), tamanho, tamanho do ícone, contorno e
-  nome opcional.
-- **Disposições** Favo (4 colunas), Torre (3 colunas) e Anel. Têm mais posições do que colmeias,
-  por isso o utilizador escolhe onde ficam os espaços livres. A composição ajusta-se ao ecrã e às
-  áreas seguras; em paisagem a grelha é transposta (hexágonos flat-top).
-- **Modo de edição** (toque longo no fundo, ou numa colmeia): arrastar e largar para mover ou
-  trocar colmeias. Apps, cores, imagens e combinações acompanham a colmeia. Pode ser bloqueado.
+- **Colmeias livres** numa grelha hexagonal: cada colmeia pode ir para qualquer casa do ecrã, sozinha
+  ou em grupo. Adicionar (até 60) e apagar colmeias, juntá-las num bloco, aumentar e diminuir o
+  tamanho (50–180 %). Cada colmeia tem a sua ação de toque e de toque longo (app, atalho de app,
+  endereço/URI, combinação, ações do launcher), cor, opacidade, estilo (ícone, imagem, imagem +
+  ícone, só cor), imagem com recorte, tamanho do ícone, contorno e nome opcional.
+- **Modo de edição** (toque longo no fundo, ou *Definições → Colmeias*): arrastar para mover;
+  "Selecionar" escolhe várias colmeias para as mover juntas, juntar, apagar ou "Mudar em massa"
+  (cor, opacidade, tamanho, estilo, contorno, nomes). Animações curtas, desligáveis.
+- **Toque vs. toque longo**: o tempo de pressão é configurável (400–1500 ms, 600 ms por omissão)
+  e nunca é inferior ao do sistema. Por omissão, um toque longo numa colmeia sem ação própria
+  conta como toque: não abre o editor (evita entradas acidentais em modo de edição, observadas
+  em telemóveis Xiaomi).
+- **Widgets Android** por cima das colmeias, com fundo de vidro desfocado (blur), mover,
+  redimensionar e remover em modo de edição.
+- **Bloqueio por padrão** (opcional, desligado por omissão): uma sequência de toques em colmeias,
+  repetições incluídas (um toque duplo conta como dois toques na mesma colmeia). Guardado como
+  hash SHA-256 com sal; após 5 erros, esperas crescentes.
+- **Jogos nas colmeias** (*Definições → Jogos*): Memória, Sequência e Caça à colmeia.
+- **Predefinições**: guardar o aspeto atual e voltar a ele; cada predefinição é um hexágono.
+- **Barra de pesquisa** opcional: em baixo, em cima ou em qualquer altura (arrastar em modo de
+  edição), visível, semi-invisível ou invisível.
+- **Atualizações** a partir da app (*Definições → Sistema → Verificar atualizações*): descarrega
+  o APK da última versão publicada no GitHub e instala-o pelo instalador do Android.
+- **Definições** divididas em separadores hexagonais na parte de baixo do ecrã.
 - **Combinações**: duas a seis colmeias, com ordem relevante ou não, repetições permitidas (toque
   duplo). Introduzem-se por toques dentro do intervalo configurável (100–1000 ms, com controlo
   deslizante e valor em ms) ou **a deslizar o dedo pelas colmeias**, sem qualquer espera.
@@ -49,14 +63,14 @@ app/    aplicação Android
 - **Pesquisa universal**: índice em memória, normalização de acentos e maiúsculas, prefixos,
   palavras, iniciais ("ytm" → YouTube Music), subsequência, ranking por uso, resultados
   incrementais, Enter abre o primeiro resultado, combinações relevantes por baixo dos resultados.
-- **Widget de música**: pequena colmeia num canto que se transforma (hexágono → retângulo) no
+- **Widget de música** (em desenvolvimento, desligado por omissão): pequena colmeia num canto que se transforma (hexágono → retângulo) no
   widget com capa, faixa, artista, estado, progresso (com seek quando suportado) e controlos.
   Sem acesso a notificações, os controlos funcionam por media keys.
 - **Persistência**: um único JSON, escrito de forma atómica e com debounce, nunca na thread
   principal, e apenas quando há alterações. Ficheiro corrompido fica em quarentena. Exportar e
-  importar disponíveis nas definições.
-- **Apps desinstaladas**: a colmeia mantém o aspeto, mostra um aviso e, ao tocar, abre o editor
-  para escolher outra app. Se a app voltar a ser instalada, a colmeia volta a funcionar.
+  importar disponíveis nas definições. Cópias de segurança da versão 1 (colmeias por posição)
+  são convertidas automaticamente para a grelha livre ao importar.
+- **Apps desinstaladas**: a colmeia mantém o aspeto e mostra um aviso ao tocar. Se a app voltar a ser instalada, a colmeia volta a funcionar.
 
 ## Como funciona a temporização (decisão de arquitetura)
 
@@ -96,7 +110,7 @@ Requisitos: JDK 17+, Android SDK (plataforma 35) e acesso ao Google Maven.
 
 ```bash
 ./gradlew :core:test                 # testes do núcleo (JVM puro)
-./gradlew :app:testDebugUnitTest     # testes Robolectric (manifesto HOME, widget de música)
+./gradlew :app:testDebugUnitTest     # testes Robolectric (ecrã inicial, definições, música)
 ./gradlew :app:assembleRelease       # APK otimizado (assinado com a chave de debug local)
 ./gradlew :app:assembleDebug         # APK de debug (id com.hexa.launcher.debug)
 ```
@@ -104,7 +118,16 @@ Requisitos: JDK 17+, Android SDK (plataforma 35) e acesso ao Google Maven.
 Só o núcleo, sem Android SDK: `./gradlew -Phexa.coreOnly=true :core:test`.
 
 O workflow `.github/workflows/android.yml` corre os testes e gera os APKs em cada push. Os APKs
-ficam disponíveis como artefacto `hexa-launcher-apks`.
+ficam disponíveis como artefacto `hexa-launcher-apks` e no ramo `apks`. Em cada push para o ramo
+principal é publicada uma *release* do GitHub (`v2.0.<n>`), que é o que o botão de atualização
+da app procura.
+
+### Assinatura
+
+O APK de release é assinado com a chave guardada nos segredos do repositório (`HEXA_KEYSTORE` em
+base64, `HEXA_KEYSTORE_PASSWORD`, `HEXA_KEY_ALIAS`, `HEXA_KEY_PASSWORD`). Sem esses segredos usa a
+chave de debug. Todas as versões têm de ser assinadas com a mesma chave para o Android aceitar a
+atualização; guarde uma cópia da keystore fora do GitHub.
 
 ## Instalar no telemóvel
 
@@ -118,8 +141,9 @@ ficam disponíveis como artefacto `hexa-launcher-apks`.
 4. Para ver a faixa no widget de música: *Definições → Widget de música → Permitir acesso*
    (acesso a notificações; o Hexa não lê notificações, usa-o apenas para a sessão de música).
 
-Os APKs de release do CI são assinados com uma chave de debug gerada em cada execução. Para
-atualizar entre builds diferentes do CI pode ser preciso desinstalar primeiro.
+As versões antigas (1.x) do CI eram assinadas com uma chave de debug diferente em cada execução.
+Para passar para a versão 2: *Definições → Cópia de segurança → Exportar*, desinstalar o Hexa
+antigo, instalar o novo e importar a cópia. A partir daí as atualizações instalam-se por cima.
 
 ## Limitações conhecidas
 
@@ -127,6 +151,17 @@ atualizar entre builds diferentes do CI pode ser preciso desinstalar primeiro.
   launcher predefinido. É uma regra do Android (`hasShortcutHostPermission`).
 - A informação da faixa exige acesso a notificações (regra de `getActiveSessions`). Sem esse
   acesso, só os botões funcionam.
-- Os widgets de outras aplicações (AppWidgetHost), as pastas e o arrastar de atalhos pedidos por
-  apps (`ACTION_CONFIRM_PIN_SHORTCUT`) não estão implementados.
+- No Android 13+ o Android geralmente não deixa ler o papel de parede do sistema: aí o vidro dos
+  widgets fica translúcido e tingido em vez de desfocado. Com uma imagem de fundo do Hexa o blur
+  é real.
+- As pastas e o arrastar de atalhos pedidos por apps (`ACTION_CONFIRM_PIN_SHORTCUT`) não estão
+  implementados.
+- Esquecer o padrão de bloqueio: limpar os dados do Hexa nas definições do Android (as
+  colmeias voltam às predefinidas; importar uma cópia de segurança repõe-nas).
 - A cópia de segurança JSON não inclui as imagens personalizadas.
+
+## Licença
+
+Software proprietário. Copyright (c) 2026 Miguel Ososki Barbosa. Todos os direitos reservados.
+Ver [LICENSE](LICENSE): o código está visível, mas não pode ser copiado, modificado nem
+distribuído sem autorização escrita do autor.

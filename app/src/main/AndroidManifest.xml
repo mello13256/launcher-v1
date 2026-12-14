@@ -5,6 +5,12 @@
     <!-- Haptic feedback on combinations and long presses. Normal permission, granted at install. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Only used when the user taps "check for updates" in settings (GitHub releases). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Installing a downloaded update; Android still asks the user to confirm. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!--
       Package visibility (Android 11+): a launcher only needs the apps that have a launcher
       activity, which this query grants without QUERY_ALL_PACKAGES. The other intents let the
@@ -76,6 +82,10 @@
             android:label="@string/settings_title"
             android:taskAffinity="com.hexa.launcher.settings"
             android:theme="@style/Theme.Hexa.Settings" />
+
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
 
         <!--
           Required by MediaSessionManager.getActiveSessions(): third-party apps may read media

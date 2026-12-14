@@ -10,13 +10,13 @@ import com.hexa.core.apps.TargetStatus
 import com.hexa.core.combo.ComboIssue
 import com.hexa.core.combo.ComboValidator
 import com.hexa.core.layout.Arrangement
+import com.hexa.core.layout.Cell
 import com.hexa.core.model.ComboConfig
 import com.hexa.core.model.HiveConfig
 import com.hexa.core.model.HiveVisual
 import com.hexa.core.model.ImageConfig
 import com.hexa.core.model.LauncherAction
 import com.hexa.core.model.LauncherConfig
-import com.hexa.core.model.LayoutPreset
 import com.hexa.core.model.builtInLabel
 import com.hexa.launcher.LauncherGraph
 import com.hexa.launcher.apps.AppShortcutInfo
@@ -89,7 +89,12 @@ class EditorModel(val graph: LauncherGraph, private val scope: CoroutineScope) {
     fun setLongPressAction(id: Int, action: LauncherAction) = updateHive(id) { it.copy(longPressAction = action) }
 
     /** Returns an error message or null. */
-    fun moveHive(id: Int, slot: Int): String? = when (val r = Arrangement.move(config.value, id, slot)) {
+    fun moveHive(id: Int, target: Cell, fits: (Cell) -> Boolean): String? = applyMove(Arrangement.move(config.value, id, target, fits))
+
+    /** Moves the hives [ids] by [delta] cells. Returns an error message or null. */
+    fun moveGroup(ids: Set<Int>, delta: Cell, fits: (Cell) -> Boolean): String? = applyMove(Arrangement.moveGroup(config.value, ids, delta, fits))
+
+    private fun applyMove(r: Arrangement.MoveResult): String? = when (r) {
         is Arrangement.MoveResult.Moved -> {
             graph.config.set(r.config)
             null
@@ -97,9 +102,31 @@ class EditorModel(val graph: LauncherGraph, private val scope: CoroutineScope) {
         is Arrangement.MoveResult.Rejected -> r.reason
     }
 
-    fun changePreset(preset: LayoutPreset) = update { Arrangement.changePreset(it, preset) }
+    fun join(ids: List<Int>, fits: (Cell) -> Boolean) = update { Arrangement.join(it, ids, fits) }
 
-    fun resetHive(id: Int) = updateHive(id) { HiveConfig(id = id, slot = it.slot, color = it.color) }
+    /** Adds an empty hive near [near]; returns its id, or an error message. */
+    fun addHive(near: Cell, fits: (Cell) -> Boolean, likeHive: Int? = null): Result<Int> =
+        when (val r = Arrangement.add(config.value, near, fits, likeHive?.let { config.value.hiveOrNull(it) })) {
+            is Arrangement.AddResult.Added -> {
+                graph.config.set(r.config)
+                Result.success(r.hiveId)
+            }
+            is Arrangement.AddResult.Rejected -> Result.failure(IllegalStateException(r.reason))
+        }
+
+    /** Deletes hives (and the combinations that use them); their images are removed too. */
+    fun deleteHives(ids: Set<Int>) {
+        val images = config.value.hives.filter { it.id in ids }.mapNotNull { it.image?.path }
+        update { Arrangement.delete(it, ids) }
+        scope.launch { images.forEach { name -> if (name !in LauncherGraph.referencedImages(config.value)) graph.images.delete(name) } }
+    }
+
+    /** Applies the same change to several hives at once. */
+    fun updateHives(ids: Set<Int>, transform: (HiveConfig) -> HiveConfig) = update { c ->
+        c.copy(hives = c.hives.map { if (it.id in ids) transform(it) else it })
+    }
+
+    fun resetHive(id: Int) = updateHive(id) { HiveConfig(id = id, q = it.q, r = it.r, color = it.color) }
 
     fun importHiveImage(id: Int, uri: Uri, onDone: (Boolean) -> Unit = {}) {
         scope.launch {
@@ -143,7 +170,7 @@ class EditorModel(val graph: LauncherGraph, private val scope: CoroutineScope) {
     /** Validates and stores [combo]. Returns the blocking issues (empty when saved). */
     fun saveCombo(combo: ComboConfig): List<ComboIssue> {
         val existing = config.value.combos
-        val errors = ComboValidator.errors(combo, existing)
+        val errors = ComboValidator.errors(combo, existing, config.value.hives.map { it.id }.toSet())
         if (errors.isNotEmpty()) return errors
         update { c ->
             val list = if (c.combos.any { it.id == combo.id }) c.combos.map { if (it.id == combo.id) combo else it } else c.combos + combo

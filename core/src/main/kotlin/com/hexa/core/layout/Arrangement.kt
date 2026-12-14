@@ -1,5 +1,6 @@
 package com.hexa.core.layout
 
+import com.hexa.core.model.CENTER_HIVE_ID
 import com.hexa.core.model.DefaultConfig
 import com.hexa.core.model.HiveConfig
 import com.hexa.core.model.LauncherAction
@@ -63,15 +64,25 @@ object Arrangement {
         val group = ids.mapNotNull { config.hiveOrNull(it) }
         if (group.size < 2) return config
         val anchor = group.first().cell
-        val others = config.hives.filter { it.id !in ids }.map { it.cell }.toSet()
-        val free = Cell.spiral(anchor, 40).filter { fits(it) && it !in others }.take(group.size).toList()
-        if (free.size < group.size) return config
-        // The anchor keeps its cell; the others take the nearest remaining cells, nearest first.
-        val rest = group.drop(1).sortedBy { it.cell.distance(anchor) }
+        // The block of cells nearest the anchor (a spiral is always connected), anchor first.
+        val target = (sequenceOf(anchor) + Cell.spiral(anchor, 40).filter { it != anchor && fits(it) })
+            .take(group.size).toList()
+        if (target.size < group.size) return config
+        val targetSet = target.toSet()
+        val groupIds = group.map { it.id }.toSet()
         val cells = HashMap<Int, Cell>()
-        cells[group.first().id] = anchor
-        val available = free.filter { it != anchor }
-        rest.forEachIndexed { i, h -> cells[h.id] = available[i] }
+        // Selected hives already inside the block stay where they are.
+        val staying = group.filter { it.cell in targetSet }
+        val moving = group.filter { it.cell !in targetSet }.sortedBy { it.cell.distance(anchor) }
+        val openCells = target.filter { c -> staying.none { it.cell == c } }
+        val vacated = moving.map { it.cell }.toMutableList()
+        moving.forEachIndexed { i, h -> cells[h.id] = openCells[i] }
+        // Unselected hives in the block swap into the cells the moving hives left, nearest first.
+        config.hives.filter { it.id !in groupIds && it.cell in targetSet }.forEach { h ->
+            val to = vacated.minBy { it.distance(h.cell) }
+            vacated.remove(to)
+            cells[h.id] = to
+        }
         return config.copy(hives = config.hives.map { h -> cells[h.id]?.let { h.at(it) } ?: h })
     }
 
@@ -127,6 +138,17 @@ object Arrangement {
             c.copy(hives = c.hives.map { h -> if (h == a) b else if (h == b) a else h })
         }
         return config.copy(hives = hives, combos = combos)
+    }
+
+    /**
+     * Gathers every hive into a compact honeycomb around the middle of the screen, ring by ring:
+     * the original centre hive (or the first one) in the middle, then the others by id.
+     */
+    fun honeycomb(config: LauncherConfig): LauncherConfig {
+        val order = config.hives.sortedWith(compareBy({ it.id != CENTER_HIVE_ID }, { it.id }))
+        val cells = Cell.spiral(Cell.ORIGIN, 10).take(order.size).toList()
+        val byId = order.mapIndexed { i, h -> h.id to cells[i] }.toMap()
+        return config.copy(hives = config.hives.map { it.at(byId.getValue(it.id)) })
     }
 
     /** Version 1 preset slot of a hive as a cell of the free grid. */

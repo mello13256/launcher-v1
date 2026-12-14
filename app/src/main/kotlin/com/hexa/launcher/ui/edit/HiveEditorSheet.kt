@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hexa.core.apps.TargetStatus
-import com.hexa.core.model.CENTER_HIVE_ID
 import com.hexa.core.model.ComboConfig
 import com.hexa.core.model.HiveConfig
 import com.hexa.core.model.HiveVisual
@@ -67,11 +66,11 @@ fun HiveEditorSheet(
     onDismiss: () -> Unit,
     onEditCombo: (ComboConfig) -> Unit,
     onNewCombo: (Int) -> Unit,
+    onDelete: (Int) -> Unit,
     toast: (String) -> Unit,
 ) {
     val config by editor.config.collectAsState()
     val hive = config.hive(hiveId)
-    val isCenter = hiveId == CENTER_HIVE_ID
     var tab by rememberSaveable { mutableStateOf(EditorTab.ACTION) }
     var picking by remember { mutableStateOf<PickTarget?>(null) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -99,7 +98,7 @@ fun HiveEditorSheet(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (isCenter) "Colmeia central" else "Colmeia ${hiveId + 1}",
+                        "Colmeia ${hiveId + 1}",
                         color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                     )
                     Text(
@@ -111,7 +110,7 @@ fun HiveEditorSheet(
             ChoiceChips(EditorTab.entries.map { it to it.label }, tab, { tab = it }, Modifier.padding(vertical = 10.dp))
 
             when (tab) {
-                EditorTab.ACTION -> ActionTab(editor, hive, isCenter, status) { picking = it }
+                EditorTab.ACTION -> ActionTab(editor, hive, status, onDelete = { onDelete(hiveId) }) { picking = it }
                 EditorTab.LOOK -> LookTab(editor, hive)
                 EditorTab.IMAGE -> ImageTab(editor, hive) {
                     pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -138,10 +137,7 @@ fun HiveEditorSheet(
 }
 
 @Composable
-private fun ActionTab(editor: EditorModel, hive: HiveConfig, isCenter: Boolean, status: TargetStatus, onPick: (PickTarget) -> Unit) {
-    if (isCenter) {
-        Hint("A colmeia central pode abrir uma aplicação, um atalho de uma aplicação, um endereço ou executar uma combinação existente.")
-    }
+private fun ActionTab(editor: EditorModel, hive: HiveConfig, status: TargetStatus, onDelete: () -> Unit, onPick: (PickTarget) -> Unit) {
     if (status == TargetStatus.MISSING) {
         Column(
             Modifier
@@ -171,7 +167,11 @@ private fun ActionTab(editor: EditorModel, hive: HiveConfig, isCenter: Boolean, 
     )
     ValueRow(
         label = "Toque longo",
-        value = if (hive.longPressAction is LauncherAction.None) "Abrir editor (predefinição)" else editor.actionLabel(hive.longPressAction),
+        value = when {
+            hive.longPressAction !is LauncherAction.None -> editor.actionLabel(hive.longPressAction)
+            editor.config.value.interaction.hiveLongPressEdits -> "Abrir editor (predefinição)"
+            else -> "Igual ao toque (predefinição)"
+        },
         onClick = { onPick(PickTarget.LONG) },
     )
     if (editor.config.value.interaction.triggerOnPress) {
@@ -181,6 +181,8 @@ private fun ActionTab(editor: EditorModel, hive: HiveConfig, isCenter: Boolean, 
         OutlinedButton(onClick = { editor.setTapAction(hive.id, LauncherAction.None) }) { Text("Remover ação") }
         OutlinedButton(onClick = { editor.resetHive(hive.id) }) { Text("Repor colmeia") }
     }
+    OutlinedButton(onClick = onDelete, modifier = Modifier.padding(top = 4.dp)) { Text("Apagar colmeia", color = HexaColors.Error) }
+    Hint("Para mover a colmeia, fecha este painel e arrasta-a para qualquer lugar do ecrã.")
 }
 
 @Composable
@@ -204,7 +206,7 @@ private fun LookTab(editor: EditorModel, hive: HiveConfig) {
     ColorPicker(hive.color) { c -> editor.updateHive(id) { it.copy(color = c) } }
     LabeledSlider("Opacidade", hive.opacity, 0f..1f, "${(hive.opacity * 100).toInt()}%", { v -> editor.updateHive(id) { it.copy(opacity = v) } })
     SectionTitle("Tamanho")
-    LabeledSlider("Tamanho da colmeia", hive.sizeScale, 0.6f..1f, "${(hive.sizeScale * 100).toInt()}%", { v -> editor.updateHive(id) { it.copy(sizeScale = v) } })
+    LabeledSlider("Tamanho da colmeia", hive.sizeScale, 0.5f..1.8f, "${(hive.sizeScale * 100).toInt()}%", { v -> editor.updateHive(id) { it.copy(sizeScale = v) } })
     LabeledSlider("Tamanho do ícone", hive.iconScale, 0.3f..0.9f, "${(hive.iconScale * 100).toInt()}%", { v -> editor.updateHive(id) { it.copy(iconScale = v) } })
     SectionTitle("Contorno")
     LabeledSlider("Espessura", hive.outlineWidth, 0f..6f, if (hive.outlineWidth < 0.25f) "Sem contorno" else "%.1f dp".format(hive.outlineWidth), { v ->

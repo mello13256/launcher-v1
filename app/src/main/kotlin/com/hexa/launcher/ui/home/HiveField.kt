@@ -1,6 +1,11 @@
 package com.hexa.launcher.ui.home
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -13,8 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +33,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
@@ -48,44 +55,52 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hexa.core.apps.TargetStatus
-import com.hexa.core.layout.LayoutGeometry
+import com.hexa.core.layout.Cell
+import com.hexa.core.layout.FieldGeometry
 import com.hexa.core.layout.SQRT3
-import com.hexa.core.model.CENTER_HIVE_ID
+import com.hexa.core.layout.cell
+import com.hexa.core.model.HiveConfig
 import com.hexa.core.model.LauncherConfig
 import com.hexa.launcher.ui.hex.HexPaths
 import com.hexa.launcher.ui.hex.HiveDecor
+import com.hexa.launcher.ui.hex.drawGlyph
 import com.hexa.launcher.ui.hex.drawHive
 import com.hexa.launcher.ui.theme.LocalAnim
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
+
+/** What a touch on the field does. */
+enum class FieldMode { NORMAL, EDIT, LOCKED, GAME }
 
 /** Touch feedback state, read only in the draw phase so it never recomposes the field. */
 @Stable
 private class FieldTouchState {
-    var pressedSlot by mutableIntStateOf(-1)
+    var pressedHive by mutableIntStateOf(-1)
     val press = Animatable(0f)
-    var dragHive by mutableStateOf<Int?>(null)
+    /** Hives being dragged (one, or the whole selection) and the finger offset. */
+    var dragHives by mutableStateOf<Set<Int>>(emptySet())
     var dragOffset by mutableStateOf(Offset.Zero)
-    var dropSlot by mutableStateOf<Int?>(null)
+    /** Cell under the finger for the hive that was grabbed. */
+    var dropCell by mutableStateOf<Cell?>(null)
+    var dragAnchor by mutableStateOf<Cell?>(null)
     var flashHives by mutableStateOf<List<Int>>(emptyList())
     val flash = Animatable(0f)
 }
 
 /**
  * The hive composition: one canvas for all hexagons plus one gesture handler covering the whole
- * home screen (so long-press and swipe-up work on empty space too).
- *
- * The field is drawn in [geometry] coordinates offset by [origin]. Paths are rebuilt only when
- * the layout or the hive list changes; touches only invalidate drawing.
+ * home screen (so long-press and swipe-up work on empty space too). Hives sit on a free hexagonal
+ * grid; moving, adding and removing them animates without ever delaying a touch.
  */
 @Composable
 fun HiveField(
     vm: HomeViewModel,
     config: LauncherConfig,
-    geometry: LayoutGeometry,
+    geometry: FieldGeometry,
     origin: Offset,
-    editing: Boolean,
+    mode: FieldMode,
     modifier: Modifier = Modifier,
 ) {
     val touch = remember { FieldTouchState() }
@@ -96,21 +111,45 @@ fun HiveField(
     val cfg by rememberUpdatedState(config)
     val geo by rememberUpdatedState(geometry)
     val org by rememberUpdatedState(origin)
-    val isEditing by rememberUpdatedState(editing)
+    val currentMode by rememberUpdatedState(mode)
     val swipeThreshold = with(density) { 56.dp.toPx() }
     val releaseMs = anim.duration(140)
+    val selected = vm.selected
+    val game = vm.game
 
-    // Hexagon outlines per slot, at full slot radius and per-hive size.
-    val paths = remember(geometry, config.hives, config.layout.cornerRadius) {
-        val bySlot = config.hives.associateBy { it.slot }
-        geometry.slots.map { s ->
-            val hive = bySlot[s.slot]
-            Path().also { HexPaths.hexagon(it, s.cx, s.cy, s.radius * (hive?.sizeScale ?: 1f), geometry.pointyTop, config.layout.cornerRadius) }
+    // ---- animated positions: hives glide to new cells and new hives grow in --------------------
+    val target = remember(config.hives, geometry) { config.hives.associate { it.id to Offset(geometry.x(it.cell), geometry.y(it.cell)) } }
+    var from by remember { mutableStateOf(target) }
+    var to by remember { mutableStateOf(target) }
+    val move = remember { Animatable(1f) }
+    val animateMoves = anim.enabled && config.animation.moves
+    LaunchedEffect(target) {
+        if (!animateMoves || to.isEmpty()) {
+            from = target
+            to = target
+            move.snapTo(1f)
+            return@LaunchedEffect
         }
+        // Start from where each hive is drawn right now (mid-animation included).
+        val t = move.value
+        from = to.mapValues { (id, end) -> from[id]?.let { lerp(it, end, t) } ?: end }
+        to = target
+        move.snapTo(0f)
+        move.animateTo(1f, tween(anim.duration(260), easing = FastOutSlowInEasing))
     }
-    val ghostPaths = remember(geometry, config.layout.cornerRadius) {
-        geometry.slots.map { s -> Path().also { HexPaths.hexagon(it, s.cx, s.cy, s.radius * 0.92f, geometry.pointyTop, config.layout.cornerRadius) } }
+
+    // Selection glow: a slow pulse, drawn only when something is selected.
+    val glowOn = config.animation.selectionGlow && anim.enabled && selected.isNotEmpty()
+    val pulse = if (glowOn) {
+        rememberInfiniteTransition(label = "glow").animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow").value
+    } else {
+        0.7f
     }
+
+    val paths = remember(config.hives, geometry, config.layout.cornerRadius) {
+        config.hives.associate { h -> h.id to hexPath(geometry.radiusOf(h), config.layout.cornerRadius) }
+    }
+    val cellPath = remember(geometry, config.layout.cornerRadius) { hexPath(geometry.drawn * 0.92f, config.layout.cornerRadius) }
 
     LaunchedEffect(vm) {
         vm.flash.collect { hives ->
@@ -126,15 +165,15 @@ fun HiveField(
         }
     }
 
-    fun pressSlot(slot: Int) {
-        touch.pressedSlot = slot
+    fun press(id: Int) {
+        touch.pressedHive = id
         scope.launch { touch.press.snapTo(1f) }
     }
 
     fun release() {
         scope.launch {
             if (releaseMs > 0) touch.press.animateTo(0f, tween(releaseMs)) else touch.press.snapTo(0f)
-            touch.pressedSlot = -1
+            touch.pressedHive = -1
         }
     }
 
@@ -150,38 +189,81 @@ fun HiveField(
                     val g = geo
                     val c = cfg
                     val o = org
-                    val slot = g.slotAt(down.position.x - o.x, down.position.y - o.y)
-                    val hive = slot?.let { c.hiveAtSlot(it) }
+                    val hive = g.hiveAt(c.hives, down.position.x - o.x, down.position.y - o.y)
+                    // Never shorter than the system value, never shorter than the user's setting:
+                    // some phones report tiny values that turned taps into long presses.
+                    val holdMs = max(viewConfiguration.longPressTimeoutMillis, c.interaction.holdMs.toLong())
 
-                    if (isEditing) {
-                        if (hive == null) {
-                            trackUntilUp(down.id)
+                    when (currentMode) {
+                        FieldMode.LOCKED -> {
+                            // Each tap counts on its own, like keys of a keypad.
+                            if (hive != null) {
+                                press(hive.id)
+                                val up = trackUntilUp(down.id)
+                                release()
+                                if (up != null) vm.onLockTap(hive.id)
+                            } else {
+                                trackUntilUp(down.id)
+                            }
                             return@awaitEachGesture
                         }
-                        val start = down.position
-                        var dragging = false
-                        val up = trackUntilUp(down.id) { change ->
-                            val d = change.position - start
-                            if (!dragging && d.getDistance() > viewConfiguration.touchSlop && hive.id != CENTER_HIVE_ID) {
-                                dragging = true
-                                touch.dragHive = hive.id
+                        FieldMode.GAME -> {
+                            // Games react on finger-down: speed matters more than cancelling.
+                            if (hive != null) {
+                                press(hive.id)
+                                vm.game?.onTap(hive.id)
+                                trackUntilUp(down.id)
+                                release()
+                            } else {
+                                trackUntilUp(down.id)
+                            }
+                            return@awaitEachGesture
+                        }
+                        FieldMode.EDIT -> {
+                            if (hive == null) {
+                                val up = trackUntilUp(down.id)
+                                if (up != null && !vm.multiSelect) vm.selectHive(null)
+                                return@awaitEachGesture
+                            }
+                            val start = down.position
+                            var dragging = false
+                            var longPressed = false
+                            val group = if (vm.multiSelect && hive.id in vm.selected) vm.selected else setOf(hive.id)
+                            val onMove: (PointerInputChange) -> Unit = { change ->
+                                val d = change.position - start
+                                if (!dragging && d.getDistance() > viewConfiguration.touchSlop) {
+                                    dragging = true
+                                    touch.dragHives = group
+                                    touch.dragAnchor = hive.cell
+                                }
+                                if (dragging) {
+                                    touch.dragOffset = d
+                                    touch.dropCell = g.cellAt(change.position.x - o.x, change.position.y - o.y)
+                                    change.consume()
+                                }
+                            }
+                            var up: PointerInputChange? = null
+                            val done = withTimeoutOrNull(holdMs) { up = trackUntilUp(down.id, onMove); true }
+                            if (done == null && !dragging) {
+                                longPressed = true
+                                vm.onEditLongPress(hive.id)
+                                up = trackUntilUp(down.id, onMove)
                             }
                             if (dragging) {
-                                touch.dragOffset = d
-                                touch.dropSlot = g.slotAt(change.position.x - o.x, change.position.y - o.y)
-                                change.consume()
+                                val drop = touch.dropCell
+                                touch.dragHives = emptySet()
+                                touch.dragOffset = Offset.Zero
+                                touch.dropCell = null
+                                touch.dragAnchor = null
+                                if (up != null && drop != null) {
+                                    if (group.size > 1) vm.moveGroup(group, drop - hive.cell) else vm.moveHive(hive.id, drop)
+                                }
+                            } else if (up != null && !longPressed) {
+                                vm.onEditTap(hive.id)
                             }
+                            return@awaitEachGesture
                         }
-                        if (dragging) {
-                            val target = touch.dropSlot
-                            touch.dragHive = null
-                            touch.dragOffset = Offset.Zero
-                            touch.dropSlot = null
-                            if (up != null && target != null) vm.moveHive(hive.id, target)
-                        } else if (up != null) {
-                            vm.selectHive(hive.id)
-                        }
-                        return@awaitEachGesture
+                        FieldMode.NORMAL -> Unit
                     }
 
                     if (hive == null) {
@@ -189,7 +271,7 @@ fun HiveField(
                         val start = down.position
                         var moved = false
                         var swiped = false
-                        val finished = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        val finished = withTimeoutOrNull(holdMs) {
                             trackUntilUp(down.id) { change ->
                                 val d = change.position - start
                                 if (d.getDistance() > viewConfiguration.touchSlop) moved = true
@@ -207,8 +289,7 @@ fun HiveField(
                         return@awaitEachGesture
                     }
 
-                    val hitSlot: Int = slot ?: return@awaitEachGesture
-                    pressSlot(hitSlot)
+                    press(hive.id)
                     if (vm.triggersOnPress(hive.id)) {
                         // Fastest path: act on finger-down; nothing can follow from this hive.
                         vm.onHiveTap(hive.id, down.uptimeMillis)
@@ -218,29 +299,27 @@ fun HiveField(
                     }
 
                     val path = arrayListOf(hive.id)
-                    var lastSlot: Int = hitSlot
+                    var lastHive = hive.id
                     var moved = false
                     val start = down.position
                     val onMove: (PointerInputChange) -> Unit = { change ->
                         if ((change.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
-                        val s = g.slotAt(change.position.x - o.x, change.position.y - o.y)
-                        if (s != null && s != lastSlot) {
-                            val h = c.hiveAtSlot(s)
-                            if (h != null) {
-                                path += h.id
-                                lastSlot = s
-                                touch.pressedSlot = s
-                            }
+                        val h = g.hiveAt(c.hives, change.position.x - o.x, change.position.y - o.y)
+                        if (h != null && h.id != lastHive) {
+                            path += h.id
+                            lastHive = h.id
+                            touch.pressedHive = h.id
                         }
                     }
                     var up: PointerInputChange? = null
                     var ended = false
-                    val inTime = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    val inTime = withTimeoutOrNull(holdMs) {
                         up = trackUntilUp(down.id, onMove)
                         ended = true
                     }
                     if (inTime == null && !ended) {
                         if (path.size == 1 && !moved) {
+                            // Held still: decide now (the finger may still be down).
                             release()
                             vm.onHiveLongPress(hive.id)
                             trackUntilUp(down.id)
@@ -258,58 +337,63 @@ fun HiveField(
             val icons = vm.editor.visuals.icons
             val images = vm.editor.visuals.images
             val status = vm.editor.visuals.status
-            val pressedSlot = touch.pressedSlot
-            val press = touch.press.value
+            val pressed = touch.pressedHive
+            val pressValue = touch.press.value
             val flash = touch.flash.value
             val flashHives = touch.flashHives
-            val dragHive = touch.dragHive
-            val bySlot = config.hives.associateBy { it.slot }
+            val dragHives = touch.dragHives
+            val t = move.value
+            val editing = mode == FieldMode.EDIT
+            val gameVisuals = game?.visuals
 
             translate(origin.x, origin.y) {
-                if (editing) {
-                    for (s in geometry.slots) {
-                        if (bySlot[s.slot] == null) {
-                            val target = touch.dropSlot == s.slot
-                            drawPath(
-                                ghostPaths[s.slot],
-                                Color.White.copy(alpha = if (target) 0.9f else 0.35f),
-                                style = Stroke(if (target) 3f * this.density else 1.5f * this.density, pathEffect = dash),
-                            )
+                if (editing) drawFreeCells(geometry, config.hives, cellPath, touch, dash)
+                for (hive in config.hives) {
+                    if (hive.id in dragHives) continue
+                    val end = to[hive.id] ?: target.getValue(hive.id)
+                    val startPos = from[hive.id]
+                    val pos = if (startPos == null) end else lerp(startPos, end, t)
+                    val grow = if (startPos == null && animateMoves) t else 1f
+                    val path = paths[hive.id] ?: continue
+                    scale(grow, pos) {
+                        translate(pos.x, pos.y) {
+                            if (gameVisuals != null) {
+                                drawGameHive(path, geometry.radiusOf(hive), gameVisuals[hive.id], if (hive.id == pressed) pressValue else 0f)
+                            } else {
+                                drawHive(
+                                    path = path,
+                                    cx = 0f,
+                                    cy = 0f,
+                                    r = geometry.radiusOf(hive),
+                                    pointyTop = true,
+                                    hive = hive,
+                                    icon = icons[hive.id],
+                                    image = hive.image?.let { images[it.path] },
+                                    status = status[hive.id] ?: TargetStatus.READY,
+                                    decor = HiveDecor(
+                                        press = if (hive.id == pressed) pressValue else 0f,
+                                        flash = if (hive.id in flashHives) flash else 0f,
+                                        pending = cfg.comboSettings.showPending && hive.id in pending,
+                                        editing = editing,
+                                    ),
+                                )
+                                if (hive.id in selected) {
+                                    drawPath(path, Color(0xFFFFD54F).copy(alpha = pulse), style = Stroke(3.5f * this.density))
+                                }
+                            }
                         }
                     }
                 }
-                for (s in geometry.slots) {
-                    val hive = bySlot[s.slot] ?: continue
-                    if (hive.id == dragHive) continue
-                    val r = s.radius * hive.sizeScale
-                    drawHive(
-                        path = paths[s.slot],
-                        cx = s.cx,
-                        cy = s.cy,
-                        r = r,
-                        pointyTop = geometry.pointyTop,
-                        hive = hive,
-                        icon = icons[hive.id],
-                        image = hive.image?.let { images[it.path] },
-                        status = status[hive.id] ?: TargetStatus.READY,
-                        decor = HiveDecor(
-                            press = if (s.slot == pressedSlot) press else 0f,
-                            flash = if (hive.id in flashHives) flash else 0f,
-                            pending = cfg.comboSettings.showPending && hive.id in pending,
-                            editing = editing,
-                            lifted = editing && touch.dropSlot == s.slot && dragHive != null,
-                        ),
-                    )
-                }
-                if (dragHive != null) {
-                    val hive = config.hives.firstOrNull { it.id == dragHive }
-                    if (hive != null) {
-                        val s = geometry.slot(hive.slot)
-                        translate(touch.dragOffset.x, touch.dragOffset.y) {
+                if (dragHives.isNotEmpty()) {
+                    for (id in dragHives) {
+                        val hive = config.hives.firstOrNull { it.id == id } ?: continue
+                        val path = paths[id] ?: continue
+                        val p = target.getValue(id) + touch.dragOffset
+                        translate(p.x, p.y) {
                             drawHive(
-                                path = paths[s.slot],
-                                cx = s.cx, cy = s.cy, r = s.radius * hive.sizeScale,
-                                pointyTop = geometry.pointyTop,
+                                path = path,
+                                cx = 0f, cy = 0f, r = geometry.radiusOf(hive),
+                                pointyTop = true,
                                 hive = hive,
                                 icon = icons[hive.id],
                                 image = hive.image?.let { images[it.path] },
@@ -323,46 +407,90 @@ fun HiveField(
         }
 
         // Accessibility (and optional captions): one node per hive at its position.
-        val labelOf = { id: Int -> vm.editor.hiveLabel(id) }
-        for (hive in config.hives) {
-            if (hive.slot !in geometry.slots.indices) continue
-            val s = geometry.slot(hive.slot)
-            val r = s.radius * hive.sizeScale
-            val w = if (geometry.pointyTop) r * SQRT3 else 2f * r
-            val h = if (geometry.pointyTop) 2f * r else r * SQRT3
-            val label = labelOf(hive.id).ifEmpty { if (hive.id == CENTER_HIVE_ID) "Colmeia central vazia" else "Colmeia vazia" }
-            Box(
-                Modifier
-                    .offset { IntOffset((origin.x + s.cx - w / 2f).roundToInt(), (origin.y + s.cy - h / 2f).roundToInt()) }
-                    .size(with(density) { w.toDp() }, with(density) { h.toDp() })
-                    .semantics {
-                        contentDescription = label
-                        role = Role.Button
-                        onClick(label = "Abrir") {
-                            vm.onHiveTap(hive.id, android.os.SystemClock.uptimeMillis())
-                            true
-                        }
-                        onLongClick(label = "Editar") {
-                            vm.openHiveEditor(hive.id)
-                            true
-                        }
-                    },
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                if (hive.showLabel && label.isNotEmpty()) {
-                    Text(
-                        text = label,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(bottom = with(density) { (h * 0.12f).toDp() }, start = 6.dp, end = 6.dp),
-                    )
+        if (game == null) {
+            val labelOf = { id: Int -> vm.editor.hiveLabel(id) }
+            for (hive in config.hives) {
+                val r = geometry.radiusOf(hive)
+                val w = r * SQRT3
+                val h = 2f * r
+                val cx = geometry.x(hive.cell)
+                val cy = geometry.y(hive.cell)
+                val label = labelOf(hive.id).ifEmpty { "Colmeia vazia" }
+                Box(
+                    Modifier
+                        .offset { IntOffset((origin.x + cx - w / 2f).roundToInt(), (origin.y + cy - h / 2f).roundToInt()) }
+                        .size(with(density) { w.toDp() }, with(density) { h.toDp() })
+                        .semantics {
+                            contentDescription = label
+                            role = Role.Button
+                            onClick(label = "Abrir") {
+                                when (mode) {
+                                    FieldMode.LOCKED -> vm.onLockTap(hive.id)
+                                    FieldMode.EDIT -> vm.onEditTap(hive.id)
+                                    else -> vm.onHiveTap(hive.id, android.os.SystemClock.uptimeMillis())
+                                }
+                                true
+                            }
+                            onLongClick(label = "Editar") {
+                                vm.openHiveEditor(hive.id)
+                                true
+                            }
+                        },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    if (hive.showLabel && label.isNotEmpty() && mode != FieldMode.LOCKED) {
+                        Text(
+                            text = label,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(bottom = with(density) { (h * 0.12f).toDp() }, start = 6.dp, end = 6.dp),
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+private fun hexPath(radius: Float, corner: Float) = Path().also { HexPaths.hexagon(it, 0f, 0f, radius, true, corner) }
+
+private fun lerp(a: Offset, b: Offset, t: Float) = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+
+/** Free cells in edit mode: faint dots, and the target outline(s) while dragging. */
+private fun DrawScope.drawFreeCells(g: FieldGeometry, hives: List<HiveConfig>, cellPath: Path, touch: FieldTouchState, dash: PathEffect) {
+    val used = hives.map { it.cell }.toSet()
+    for (c in g.cells()) {
+        if (c in used) continue
+        drawCircle(Color.White.copy(alpha = 0.22f), radius = 2.2f * density, center = Offset(g.x(c), g.y(c)))
+    }
+    val drop = touch.dropCell ?: return
+    val anchor = touch.dragAnchor ?: return
+    val delta = drop - anchor
+    for (id in touch.dragHives) {
+        val h = hives.firstOrNull { it.id == id } ?: continue
+        val c = h.cell + delta
+        val ok = g.fits(c)
+        translate(g.x(c), g.y(c)) {
+            drawPath(cellPath, (if (ok) Color.White else Color(0xFFFF5370)).copy(alpha = 0.9f), style = Stroke(2.5f * density, pathEffect = dash))
+        }
+    }
+}
+
+/** A hive during a game: plain colour, optional glow and symbol, no app icon. */
+private fun DrawScope.drawGameHive(path: Path, r: Float, v: GameVisual?, press: Float) {
+    val visual = v ?: GameVisual(0xFF1C1E2B)
+    scale(1f - 0.07f * press, Offset.Zero) {
+        drawPath(path, Color(visual.color).copy(alpha = 0.55f + 0.45f * visual.glow))
+        if (visual.glow > 0f) {
+            drawPath(path, Color.White.copy(alpha = 0.25f * visual.glow))
+            drawPath(path, Color.White.copy(alpha = 0.8f * visual.glow), style = Stroke(3f * density))
+        }
+        visual.symbol?.let { drawGlyph(it, Offset.Zero, r * 0.7f, Color.White) }
+        if (press > 0f) drawPath(path, Color.White.copy(alpha = 0.2f * press))
     }
 }
 
@@ -381,8 +509,6 @@ private suspend fun AwaitPointerEventScope.trackUntilUp(
             // A cancel arrives as an "up" that is already consumed.
             return if (change.isConsumed) null else change
         }
-        if (change.positionChanged()) onMove(change)
+        if (change.position != change.previousPosition) onMove(change)
     }
 }
-
-private fun PointerInputChange.positionChanged() = position != previousPosition

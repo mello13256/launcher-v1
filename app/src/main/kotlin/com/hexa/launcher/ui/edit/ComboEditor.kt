@@ -52,8 +52,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.hexa.core.apps.TargetStatus
 import com.hexa.core.combo.ComboMatcher
 import com.hexa.core.combo.ComboValidator
-import com.hexa.core.layout.HexLayoutEngine
-import com.hexa.core.layout.LayoutPresets
+import com.hexa.core.layout.HiveGridEngine
+import com.hexa.core.layout.cell
 import com.hexa.core.model.ComboConfig
 import com.hexa.core.model.LauncherAction
 import com.hexa.core.model.LauncherConfig
@@ -76,7 +76,7 @@ fun ComboSequence(editor: EditorModel, combo: ComboConfig, badge: Dp = 26.dp) {
     FlowRow(verticalArrangement = Arrangement.Center) {
         combo.hives.forEachIndexed { i, id ->
             if (i > 0) Text(if (combo.ordered) "›" else "+", color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp, modifier = Modifier.padding(horizontal = 3.dp))
-            HiveBadge(config.hive(id), icons[id], badge)
+            config.hiveOrNull(id)?.let { HiveBadge(it, icons[id], badge) }
         }
     }
 }
@@ -92,31 +92,26 @@ fun MiniHoneycomb(editor: EditorModel, config: LauncherConfig, highlight: List<I
     BoxWithConstraints(modifier) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
-        val geometry = remember(config.layout, w, h) {
-            HexLayoutEngine.compute(LayoutPresets.of(config.layout.preset), config.layout.copy(maxRadiusDp = 999f, scale = 1f), w, h, density, landscape = false)
+        val geometry = remember(config.hives, config.layout, w, h) {
+            HiveGridEngine.compute(config.hives, config.layout.copy(cellDp = 90f, maxRadiusDp = 160f), w, h, density)
         }
         val paths = remember(geometry, config.hives, config.layout.cornerRadius) {
-            val bySlot = config.hives.associateBy { it.slot }
-            geometry.slots.map { s ->
-                Path().also { HexPaths.hexagon(it, s.cx, s.cy, s.radius * (bySlot[s.slot]?.sizeScale ?: 1f), true, config.layout.cornerRadius) }
+            config.hives.associate { hv ->
+                hv.id to Path().also { HexPaths.hexagon(it, geometry.x(hv.cell), geometry.y(hv.cell), geometry.radiusOf(hv), true, config.layout.cornerRadius) }
             }
         }
         Canvas(
             Modifier
                 .fillMaxSize()
                 .pointerInput(geometry, config.hives) {
-                    detectTapGestures { pos ->
-                        val slot = geometry.slotAt(pos.x, pos.y) ?: return@detectTapGestures
-                        config.hiveAtSlot(slot)?.let { onTap(it.id) }
-                    }
+                    detectTapGestures { pos -> geometry.hiveAt(config.hives, pos.x, pos.y)?.let { onTap(it.id) } }
                 },
         ) {
-            for (s in geometry.slots) {
-                val hive = config.hiveAtSlot(s.slot) ?: continue
+            for (hive in config.hives) {
                 val count = highlight.count { it == hive.id }
                 drawHive(
-                    path = paths[s.slot],
-                    cx = s.cx, cy = s.cy, r = s.radius * hive.sizeScale, pointyTop = true,
+                    path = paths.getValue(hive.id),
+                    cx = geometry.x(hive.cell), cy = geometry.y(hive.cell), r = geometry.radiusOf(hive), pointyTop = true,
                     hive = hive,
                     icon = visuals.icons[hive.id],
                     image = hive.image?.let { visuals.images[it.path] },
@@ -140,7 +135,7 @@ fun ComboEditorDialog(editor: EditorModel, initial: ComboConfig, onDismiss: () -
     val exists = config.combos.any { it.id == initial.id }
 
     val candidate = ComboConfig(initial.id, hives, ordered, action, enabled, name.trim())
-    val errors = ComboValidator.errors(candidate, config.combos)
+    val errors = ComboValidator.errors(candidate, config.combos, config.hives.map { it.id }.toSet())
     val warnings = ComboValidator.warnings(candidate, config.combos)
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {

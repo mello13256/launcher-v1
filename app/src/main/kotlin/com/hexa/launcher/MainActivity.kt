@@ -11,7 +11,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hexa.launcher.launch.ActionExecutor
@@ -29,7 +32,13 @@ import com.hexa.launcher.ui.theme.HexaTheme
  */
 class MainActivity : ComponentActivity(), LaunchHost {
 
-    private val vm: HomeViewModel by viewModels()
+    // Explicit factory bound to this activity's application: the default one keeps the first
+    // application it was given in a static instance.
+    private val vm: HomeViewModel by viewModels { viewModelFactory { initializer { HomeViewModel(application) } } }
+
+    private val bindWidget = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        vm.onWidgetBindResult(it.resultCode == RESULT_OK)
+    }
 
     override lateinit var executor: ActionExecutor
 
@@ -57,12 +66,39 @@ class MainActivity : ComponentActivity(), LaunchHost {
     override fun onStart() {
         super.onStart()
         graph.music.start()
+        graph.widgets.startListening()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        graph.widgets.holdMs = vm.config.value.interaction.holdMs.toLong()
+        vm.onResume()
     }
 
     override fun onStop() {
         super.onStop()
         graph.music.stop()
+        graph.widgets.stopListening()
         vm.onStop()
+    }
+
+    override fun requestWidgetBind(intent: Intent) {
+        try {
+            bindWidget.launch(intent)
+        } catch (e: Exception) {
+            vm.onWidgetBindResult(false)
+        }
+    }
+
+    override fun requestWidgetConfigure(appWidgetId: Int) {
+        if (!graph.widgets.startConfigure(this, appWidgetId, REQUEST_CONFIGURE)) vm.onWidgetConfigureResult(false)
+    }
+
+    @Deprecated("Widget configuration activities are started through AppWidgetHost, which reports here.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CONFIGURE) vm.onWidgetConfigureResult(resultCode == RESULT_OK)
     }
 
     override fun onDestroy() {
@@ -90,4 +126,8 @@ class MainActivity : ComponentActivity(), LaunchHost {
     }
 
     override fun startIntent(intent: Intent): Boolean = executor.startIntent(intent)
+
+    companion object {
+        private const val REQUEST_CONFIGURE = 4301
+    }
 }

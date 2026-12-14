@@ -16,15 +16,33 @@ import com.hexa.core.combo.ComboEngine
 import com.hexa.core.combo.Resolution
 import com.hexa.core.home.HomeOverlays
 import com.hexa.core.home.Overlay
-import com.hexa.core.layout.LayoutGeometry
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.hexa.core.games.GameKind
+import com.hexa.core.model.BackgroundConfig
+import com.hexa.core.model.BackgroundMode
+import com.hexa.core.model.WidgetConfig
+import com.hexa.core.model.WidgetStyle
+import com.hexa.launcher.widgets.Backdrop
+import com.hexa.launcher.widgets.WidgetActions
+import com.hexa.launcher.widgets.WidgetHost
+import com.hexa.core.layout.Cell
+import com.hexa.core.layout.FieldGeometry
+import com.hexa.core.layout.cell
+import com.hexa.core.security.LockThrottle
+import com.hexa.core.security.PatternEntry
 import com.hexa.core.layout.SQRT3
 import com.hexa.core.metrics.Metric
 import com.hexa.core.model.ComboConfig
 import com.hexa.core.model.LauncherAction
 import com.hexa.core.model.LauncherConfig
 import com.hexa.core.model.MusicTapAction
+import com.hexa.core.model.SearchPosition
 import com.hexa.core.search.ComboSearch
 import com.hexa.core.search.SearchHit
+import com.hexa.launcher.HomeRequest
 import com.hexa.launcher.InternalKeys
 import com.hexa.launcher.graph
 import com.hexa.launcher.launch.ActionExecutor
@@ -44,14 +62,20 @@ interface LaunchHost {
     fun toast(message: String)
     fun openSettings()
     fun startIntent(intent: Intent): Boolean
+
+    /** Shows the system dialog that allows the launcher to bind a widget. */
+    fun requestWidgetBind(intent: Intent)
+
+    /** Opens a widget's configuration screen. */
+    fun requestWidgetConfigure(appWidgetId: Int)
 }
 
 enum class Haptic { TAP, CONFIRM, REJECT, LONG_PRESS }
 
 /** Where the hive field is on screen, so launches can animate from the touched hive. */
-class FieldPlacement(val geometry: LayoutGeometry, val originX: Float, val originY: Float)
+class FieldPlacement(val geometry: FieldGeometry, val originX: Float, val originY: Float)
 
-class HomeViewModel(app: Application) : AndroidViewModel(app) {
+class HomeViewModel(app: Application) : AndroidViewModel(app), WidgetActions {
 
     val graph = app.graph
     val editor = EditorModel(graph, viewModelScope)
@@ -131,13 +155,23 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         engine.onSwipe(path, eventTime)
     }
 
+    /**
+     * A hive was held down. Without its own long-press action it only opens the editor when the user
+     * enabled that: some phones turned ordinary taps into long presses, throwing users into edit mode.
+     */
     fun onHiveLongPress(hiveId: Int) {
-        val hive = config.value.hive(hiveId)
-        host?.haptic(Haptic.LONG_PRESS)
-        if (hive.longPressAction !is LauncherAction.None) {
-            perform(hive.longPressAction, hiveId, SystemClock.uptimeMillis())
-        } else {
-            openHiveEditor(hiveId)
+        val hive = config.value.hiveOrNull(hiveId) ?: return
+        when {
+            hive.longPressAction !is LauncherAction.None -> {
+                host?.haptic(Haptic.LONG_PRESS)
+                perform(hive.longPressAction, hiveId, SystemClock.uptimeMillis())
+            }
+            config.value.interaction.hiveLongPressEdits -> {
+                host?.haptic(Haptic.LONG_PRESS)
+                openHiveEditor(hiveId)
+            }
+            // Otherwise a long press is just a (late) tap.
+            else -> onHiveTap(hiveId, SystemClock.uptimeMillis())
         }
     }
 
@@ -161,14 +195,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun performHive(hiveId: Int, eventTime: Long) {
         val c = config.value
-        val hive = c.hive(hiveId)
+        val hive = c.hiveOrNull(hiveId) ?: return
         val apps = graph.apps.snapshot.value
+        // A tap never switches into edit mode by itself: it only explains how to edit.
         when (if (apps.loaded) AppResolution.status(hive.tapAction, apps.catalog) else TargetStatus.READY) {
-            TargetStatus.EMPTY -> if (!c.interaction.lockLayout) openHiveEditor(hiveId)
-            TargetStatus.MISSING -> {
-                host?.toast("A aplicação desta colmeia foi removida. Escolhe outra.")
-                if (!c.interaction.lockLayout) openHiveEditor(hiveId)
-            }
+            TargetStatus.EMPTY -> host?.toast("Colmeia vazia — mantém o dedo no fundo do ecrã para editar")
+            TargetStatus.MISSING -> host?.toast("A aplicação desta colmeia foi removida — escolhe outra no modo de edição")
             TargetStatus.READY -> perform(hive.tapAction, hiveId, eventTime)
         }
     }
@@ -213,15 +245,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun bounds(hiveId: Int?): Rect? {
         val p = placement ?: return null
         val id = hiveId ?: return null
-        val hive = config.value.hives.firstOrNull { it.id == id } ?: return null
-        if (hive.slot !in p.geometry.slots.indices) return null
-        val s = p.geometry.slot(hive.slot)
-        val r = s.radius * hive.sizeScale
-        val hw = if (p.geometry.pointyTop) r * SQRT3 / 2f else r
-        val hh = if (p.geometry.pointyTop) r else r * SQRT3 / 2f
-        val x = p.originX + s.cx
-        val y = p.originY + s.cy
-        return Rect((x - hw).toInt(), (y - hh).toInt(), (x + hw).toInt(), (y + hh).toInt())
+        val hive = config.value.hiveOrNull(id) ?: return null
+        val r = p.geometry.radiusOf(hive)
+        val hw = r * SQRT3 / 2f
+        val x = p.originX + p.geometry.x(hive.cell)
+        val y = p.originY + p.geometry.y(hive.cell)
+        return Rect((x - hw).toInt(), (y - r).toInt(), (x + hw).toInt(), (y + r).toInt())
     }
 
     // ---- search -------------------------------------------------------------------------------
@@ -237,6 +266,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var lastKeyAt = 0L
 
     fun openSearch() {
+        if (isLocked() || game != null) return
         engine.cancelPending()
         overlays { openSearch() }
         if (overlay != Overlay.Search) return
@@ -358,6 +388,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // ---- edit mode ----------------------------------------------------------------------------
 
     fun enterEdit() {
+        if (isLocked()) return
         engine.cancelPending()
         val locked = config.value.interaction.lockLayout
         overlays { enterEdit(locked) }
@@ -371,6 +402,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openHiveEditor(hiveId: Int) {
+        if (isLocked()) return
         engine.cancelPending()
         val locked = config.value.interaction.lockLayout
         overlays {
@@ -384,12 +416,310 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun exitEdit() {
         comboEditor = null
         showComboList = false
+        clearSelection()
+        showWidgetPicker = false
         overlays { close() }
         graph.flush()
     }
 
-    fun moveHive(hiveId: Int, slot: Int) {
-        editor.moveHive(hiveId, slot)?.let { host?.toast(it) }
+    // ---- free arrangement ---------------------------------------------------------------------
+
+    /** Hives selected for group changes. Empty unless [multiSelect] is on. */
+    var selected by mutableStateOf<Set<Int>>(emptySet())
+        private set
+    var multiSelect by mutableStateOf(false)
+        private set
+    var showBulkEditor by mutableStateOf(false)
+    var showWidgetPicker by mutableStateOf(false)
+
+    private fun fits(c: Cell): Boolean = placement?.geometry?.fits(c) ?: true
+
+    /** Confirmation dialog for deleting the selected hives. */
+    var confirmDelete by mutableStateOf(false)
+
+    /** Places the search bar anywhere: [centre] is a fraction of the screen height. */
+    fun moveSearchBar(centre: Float) = editor.update { c ->
+        c.copy(search = c.search.copy(position = SearchPosition.FREE, freeY = centre.coerceIn(0f, 1f)))
+    }
+
+    fun startMultiSelect(first: Int? = null) {
+        overlays { selectHive(null) }
+        multiSelect = true
+        selected = setOfNotNull(first)
+    }
+
+    fun toggleSelected(id: Int) {
+        selected = if (id in selected) selected - id else selected + id
+    }
+
+    fun selectAll() {
+        multiSelect = true
+        selected = config.value.hives.map { it.id }.toSet()
+    }
+
+    fun clearSelection() {
+        multiSelect = false
+        selected = emptySet()
+        showBulkEditor = false
+    }
+
+    /** Edit-mode tap on a hive: toggles it while selecting, otherwise opens its editor. */
+    fun onEditTap(hiveId: Int) {
+        if (multiSelect) toggleSelected(hiveId) else selectHive(hiveId)
+    }
+
+    /** Edit-mode long press on a hive starts a group selection with it. */
+    fun onEditLongPress(hiveId: Int) {
+        host?.haptic(Haptic.LONG_PRESS)
+        if (!multiSelect) startMultiSelect(hiveId) else toggleSelected(hiveId)
+    }
+
+    fun moveHive(hiveId: Int, target: Cell) {
+        editor.moveHive(hiveId, target, ::fits)?.let { host?.toast(it) }
+    }
+
+    fun moveGroup(ids: Set<Int>, delta: Cell) {
+        editor.moveGroup(ids, delta, ::fits)?.let { host?.toast(it) }
+    }
+
+    fun joinSelected() {
+        if (selected.size < 2) {
+            host?.toast("Seleciona pelo menos duas colmeias")
+            return
+        }
+        // The first selected hive stays put; the others gather around it.
+        val order = config.value.hives.map { it.id }.filter { it in selected }
+        editor.join(order, ::fits)
+    }
+
+    fun addHive() {
+        val near = placement?.let { it.geometry.cellAt(it.geometry.cx, it.geometry.cy) } ?: Cell.ORIGIN
+        editor.addHive(near, ::fits)
+            .onSuccess { id -> if (!multiSelect) selectHive(id) }
+            .onFailure { host?.toast(it.message ?: "Não foi possível adicionar") }
+    }
+
+    fun deleteHives(ids: Set<Int>) {
+        if (graph.security.value.enabled) {
+            host?.toast("Desativa o bloqueio por padrão antes de apagar colmeias")
+            return
+        }
+        editor.deleteHives(ids)
+        selected = selected - ids
+        if ((overlay as? Overlay.Edit)?.selectedHive in ids) selectHive(null)
+    }
+
+    // ---- widgets ------------------------------------------------------------------------------
+
+    override val widgetHost: WidgetHost get() = graph.widgets
+
+    /** Screen size in px, for placing new widgets. */
+    var screenSize: Pair<Float, Float> = 1f to 1f
+
+    /** Pre-blurred copy of the background, drawn behind widgets. */
+    var backdrop by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    private class PendingWidget(val appWidgetId: Int, val info: AppWidgetProviderInfo, val replaceId: String?)
+
+    private var pendingWidget: PendingWidget? = null
+
+    init {
+        graph.widgets.onHold = { _ -> if (game == null && !isLocked()) enterEdit() }
+    }
+
+    /** Recomputes [backdrop] for the current background (wallpaper when readable, or the image). */
+    fun refreshBackdrop(bg: BackgroundConfig, style: WidgetStyle, screenWidth: Int) {
+        viewModelScope.launch {
+            if (!style.blur) {
+                backdrop = null
+                return@launch
+            }
+            val app = getApplication<Application>()
+            val source = when (bg.mode) {
+                BackgroundMode.IMAGE -> bg.image?.let { graph.images.load(it.path) }
+                BackgroundMode.WALLPAPER -> Backdrop.systemWallpaper(app, graph.ioDispatcher)
+                BackgroundMode.COLOR -> null
+            }
+            backdrop = source?.let { Backdrop.blurred(it, screenWidth, style.blurRadiusDp * app.resources.displayMetrics.density, graph.ioDispatcher).asImageBitmap() }
+        }
+    }
+
+    fun openWidgetPicker() {
+        showWidgetPicker = true
+    }
+
+    fun addWidget(info: AppWidgetProviderInfo, replaceId: String? = null) {
+        showWidgetPicker = false
+        val id = graph.widgets.allocateId()
+        pendingWidget = PendingWidget(id, info, replaceId)
+        if (graph.widgets.bindIfAllowed(id, info)) {
+            afterBind()
+        } else {
+            val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+            host?.requestWidgetBind(intent) ?: cancelPendingWidget(null)
+        }
+    }
+
+    fun onWidgetBindResult(ok: Boolean) {
+        if (ok) afterBind() else cancelPendingWidget("O Android não autorizou este widget")
+    }
+
+    fun onWidgetConfigureResult(ok: Boolean) {
+        if (ok) placePendingWidget() else cancelPendingWidget("Widget não adicionado")
+    }
+
+    private fun afterBind() {
+        val p = pendingWidget ?: return
+        if (graph.widgets.needsConfiguration(p.info)) host?.requestWidgetConfigure(p.appWidgetId) ?: cancelPendingWidget(null) else placePendingWidget()
+    }
+
+    private fun cancelPendingWidget(reason: String?) {
+        pendingWidget?.let { graph.widgets.delete(it.appWidgetId) }
+        pendingWidget = null
+        reason?.let { host?.toast(it) }
+    }
+
+    private fun placePendingWidget() {
+        val p = pendingWidget ?: return
+        pendingWidget = null
+        val label = runCatching { p.info.loadLabel(getApplication<Application>().packageManager) }.getOrNull().orEmpty()
+        val provider = p.info.provider.flattenToString()
+        if (p.replaceId != null) {
+            editor.update { c -> c.copy(widgets = c.widgets.map { if (it.id == p.replaceId) it.copy(appWidgetId = p.appWidgetId, provider = provider, label = label) else it }) }
+            return
+        }
+        val h = screenSize.second
+        val dm = getApplication<Application>().resources.displayMetrics
+        val fh = (p.info.minHeight.toFloat() / h).coerceIn(0.1f, 0.4f).let { maxOf(it, 110f * dm.density / h) }.coerceAtMost(0.45f)
+        val rect = freeWidgetSpot(fh)
+        val cfg = WidgetConfig(
+            id = "w" + System.currentTimeMillis().toString(36),
+            appWidgetId = p.appWidgetId,
+            provider = provider,
+            label = label,
+            x = 0.04f, y = rect, w = 0.92f, h = fh,
+        )
+        editor.update { it.copy(widgets = it.widgets + cfg) }
+    }
+
+    /** Vertical position for a new widget of height [h] (fraction): blank space above the hives first. */
+    private fun freeWidgetSpot(h: Float): Float {
+        val (_, screenH) = screenSize
+        val existing = config.value.widgets
+        val top = 0.05f
+        val hivesTop = placement?.let { p ->
+            config.value.hives.minOfOrNull { p.originY + p.geometry.y(it.cell) - p.geometry.radiusOf(it) }?.div(screenH)
+        } ?: 0.5f
+        fun clear(y: Float) = existing.none { y < it.y + it.h && it.y < y + h }
+        val spots = generateSequence(top) { it + 0.02f }.takeWhile { it + h <= 0.95f }.toList()
+        // Above the hives and away from other widgets; otherwise anywhere free; otherwise the top.
+        return spots.firstOrNull { it + h <= hivesTop && clear(it) } ?: spots.firstOrNull { clear(it) } ?: top
+    }
+
+    override fun moveWidget(id: String, x: Float, y: Float) = editor.update { c ->
+        c.copy(widgets = c.widgets.map { if (it.id == id) it.copy(x = x.coerceIn(0f, 1f - it.w), y = y.coerceIn(0f, 1f - it.h)) else it })
+    }
+
+    override fun resizeWidget(id: String, w: Float, h: Float) = editor.update { c ->
+        c.copy(widgets = c.widgets.map { if (it.id == id) it.copy(w = w.coerceIn(0.2f, 1f - it.x), h = h.coerceIn(0.06f, 1f - it.y)) else it })
+    }
+
+    override fun removeWidget(id: String) {
+        val w = config.value.widgets.firstOrNull { it.id == id } ?: return
+        graph.widgets.delete(w.appWidgetId)
+        editor.update { c -> c.copy(widgets = c.widgets.filter { it.id != id }) }
+    }
+
+    override fun restoreWidget(id: String) {
+        val w = config.value.widgets.firstOrNull { it.id == id } ?: return
+        val info = graph.widgets.findProvider(w.provider)
+        if (info == null) host?.toast("A aplicação deste widget já não está instalada") else addWidget(info, replaceId = id)
+    }
+
+
+
+    val locked: StateFlow<Boolean> = graph.locked
+    private var entry: PatternEntry? = null
+    private val throttle = LockThrottle()
+    var lockTaps by mutableStateOf(0)
+        private set
+    var lockMessage by mutableStateOf<String?>(null)
+        private set
+
+    private fun isLocked() = graph.locked.value
+
+    fun onLockTap(hiveId: Int) {
+        val now = SystemClock.uptimeMillis()
+        val wait = throttle.waitMs(now)
+        if (wait > 0) {
+            lockMessage = "Demasiadas tentativas: espera ${(wait + 999) / 1000} s"
+            return
+        }
+        val e = entry ?: PatternEntry(graph.security.value).also { entry = it }
+        host?.haptic(Haptic.TAP)
+        when (e.tap(hiveId)) {
+            PatternEntry.Result.Continue -> {
+                lockTaps = e.count
+                lockMessage = null
+            }
+            PatternEntry.Result.Unlocked -> {
+                throttle.succeed()
+                lockTaps = 0
+                lockMessage = null
+                entry = null
+                host?.haptic(Haptic.CONFIRM)
+                graph.unlock()
+            }
+            PatternEntry.Result.Wrong -> {
+                throttle.fail(now)
+                lockTaps = 0
+                lockMessage = "Padrão errado"
+                host?.haptic(Haptic.REJECT)
+                _flash.tryEmit(config.value.hives.map { it.id })
+            }
+        }
+    }
+
+    // ---- games --------------------------------------------------------------------------------
+
+    var game by mutableStateOf<GameSession?>(null)
+        private set
+
+    fun startGame(kind: GameKind) {
+        if (isLocked()) return
+        val hives = config.value.hives
+        if (hives.size < GameSession.MIN_HIVES) {
+            host?.toast("São precisas pelo menos ${GameSession.MIN_HIVES} colmeias para jogar")
+            return
+        }
+        exitEdit()
+        closeSearch()
+        game?.stop()
+        val prefs = getApplication<Application>().getSharedPreferences("hexa_games", android.content.Context.MODE_PRIVATE)
+        game = GameSession(kind, hives.map { GameSession.HiveRef(it.id, it.color) }, viewModelScope, prefs) { host?.haptic(it) }
+    }
+
+    fun stopGame() {
+        game?.stop()
+        game = null
+    }
+
+    /** Does what was chosen in settings (a game, edit mode, a new widget) once home is in front. */
+    fun onResume() {
+        val request = graph.pendingHome.value ?: return
+        graph.pendingHome.value = null
+        when (request) {
+            is HomeRequest.Play -> startGame(request.game)
+            HomeRequest.Edit -> enterEdit()
+            HomeRequest.AddWidget -> {
+                enterEdit()
+                if (overlay is Overlay.Edit) openWidgetPicker()
+            }
+        }
     }
 
     fun openComboList() {
@@ -415,6 +745,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // ---- lifecycle ----------------------------------------------------------------------------
 
     fun back(): Boolean {
+        if (game != null) {
+            stopGame()
+            return true
+        }
+        if (showBulkEditor) {
+            showBulkEditor = false
+            return true
+        }
+        if (multiSelect && overlay is Overlay.Edit) {
+            clearSelection()
+            return true
+        }
         if (comboEditor != null) {
             comboEditor = null
             return true
@@ -434,6 +776,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Home pressed while the launcher is in front: back to the plain composition. */
     fun onHomeIntent() {
+        stopGame()
+        clearSelection()
         engine.cancelPending()
         comboEditor = null
         showComboList = false

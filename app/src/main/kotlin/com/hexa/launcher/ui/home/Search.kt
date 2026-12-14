@@ -61,7 +61,7 @@ import com.hexa.launcher.ui.theme.HexaColors
 
 /** The always-visible search entry: an elongated hexagon. Separate from the centre hive. */
 @Composable
-fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "Pesquisar") {
     Row(
         modifier
             .height(48.dp)
@@ -74,7 +74,7 @@ fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         GlyphIcon(Glyph.SEARCH, Color.White.copy(alpha = 0.85f), size = 20.dp)
         Spacer(Modifier.width(12.dp))
-        Text("Pesquisar", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp)
+        Text(label, color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp)
     }
 }
 

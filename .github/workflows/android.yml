@@ -15,8 +15,14 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.HEXA_KEYSTORE != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      # Each CI build gets a higher version code, so the in-app updater can tell which is newer.
+      - name: Number the build
+        run: echo "HEXA_BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 200))" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -31,8 +37,27 @@ jobs:
       - name: App unit tests (Robolectric)
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
+      # The release key lives in the repository secrets (HEXA_KEYSTORE is the keystore in base64).
+      # Without it the release APK is signed with the runner's throwaway debug key and no GitHub
+      # release is published, because it could not update an installed copy.
+      - name: Restore the release key
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.HEXA_KEYSTORE }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hexa-release.jks"
+          echo "HEXA_KEYSTORE=$RUNNER_TEMP/hexa-release.jks" >> "$GITHUB_ENV"
+
       - name: Build debug and release APKs
+        env:
+          HEXA_KEYSTORE_PASSWORD: ${{ secrets.HEXA_KEYSTORE_PASSWORD }}
+          HEXA_KEY_ALIAS: ${{ secrets.HEXA_KEY_ALIAS }}
+          HEXA_KEY_PASSWORD: ${{ secrets.HEXA_KEY_PASSWORD }}
         run: ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
+
+      - name: Forget the release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/hexa-release.jks"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
@@ -57,6 +82,18 @@ jobs:
           git add *.apk
           git commit -q -m "APKs de ${GITHUB_SHA::7}"
           git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" apks
+
+      # What "Verificar atualizações" in the app looks for: the latest release and its APK.
+      - name: Publish a GitHub release
+        if: github.event_name == 'push' && env.HAS_SIGNING_KEY == 'true' && github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v2.0.${HEXA_BUILD_NUMBER}"
+          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/hexa-${tag}.apk"
+          gh release create "$tag" "$RUNNER_TEMP/hexa-${tag}.apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Hexa ${tag#v}" --notes "Build ${GITHUB_SHA::7}: $(git log -1 --format=%s)"
 
       - name: Upload test reports
         if: always()

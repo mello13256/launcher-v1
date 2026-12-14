@@ -12,6 +12,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
+import com.hexa.launcher.HomeRequest
+import com.hexa.launcher.MainActivity
 import com.hexa.launcher.graph
 import com.hexa.launcher.ui.common.EditorModel
 import com.hexa.launcher.ui.theme.AnimPrefs
@@ -36,6 +38,13 @@ class SettingsActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         graph.flush()
+    }
+
+    /** Back to the home screen, optionally asking it to start a game, edit mode or a new widget. */
+    fun goHome(request: HomeRequest?) {
+        graph.pendingHome.value = request
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        finish()
     }
 
     fun isDefaultHome(): Boolean {

@@ -15,9 +15,24 @@ android {
         applicationId = "com.hexa.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI numbers every build so the in-app updater can tell which one is newer.
+        val buildNumber = (System.getenv("HEXA_BUILD_NUMBER") ?: "2").toInt()
+        versionCode = buildNumber
+        versionName = "2.0.$buildNumber"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // A stable key (from CI secrets) so every published version can update the previous one.
+    val keystore = System.getenv("HEXA_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (keystore != null) {
+            create("hexa") {
+                storeFile = keystore
+                storePassword = System.getenv("HEXA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("HEXA_KEY_ALIAS")
+                keyPassword = System.getenv("HEXA_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -25,9 +40,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Personal launcher: sign the optimised build with the local debug key so it can be
-            // installed directly. Replace with a real keystore before distributing.
-            signingConfig = signingConfigs.getByName("debug")
+            // The project's key when available (CI), otherwise the local debug key.
+            signingConfig = signingConfigs.findByName("hexa") ?: signingConfigs.getByName("debug")
         }
         debug {
             applicationIdSuffix = ".debug"
