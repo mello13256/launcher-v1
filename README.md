@@ -129,6 +129,13 @@ base64, `HEXA_KEYSTORE_PASSWORD`, `HEXA_KEY_ALIAS`, `HEXA_KEY_PASSWORD`). Sem es
 chave de debug. Todas as versões têm de ser assinadas com a mesma chave para o Android aceitar a
 atualização; guarde uma cópia da keystore fora do GitHub.
 
+Impressão digital SHA-256 do certificado de release (para confirmar que um APK é oficial, com
+`apksigner verify --print-certs`):
+
+```
+D9:BA:55:A0:92:06:A3:26:0C:23:26:1C:1F:00:F4:EB:D0:BE:72:E7:C9:8D:EC:3E:D8:05:83:DC:F4:95:6D:0B
+```
+
 ## Instalar no telemóvel
 
 1. Instalar o APK (`adb install -r app-release.apk`, ou abrir o ficheiro no telemóvel e permitir a
