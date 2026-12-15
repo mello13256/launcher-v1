@@ -47,7 +47,7 @@
     { id: "widgets", label: "Widgets", title: "Widgets com vidro", icon: "widgets", color: "#00b8d4", cell: [1, 0],
       desc: "Widgets do Android com blur", keys: "blur vidro relogio clima desfoque" },
     { id: "combinacoes", label: "Combinações", title: "Combinações", icon: "combo", color: "#d500f9", cell: [0, 1],
-      desc: "Sequências que abrem apps", keys: "combo sequencia toques deslizar gestos" },
+      desc: "Sequências que abrem apps", keys: "combo sequencia toques deslizar" },
     { id: "pesquisa", label: "Pesquisa", title: "Pesquisa instantânea", icon: "search", color: "#00bfa5", cell: [-1, 1],
       desc: "Ache qualquer app ao digitar", keys: "buscar procurar iniciais barra" },
     { id: "colmeias", label: "Colmeias", title: "Colmeias livres", icon: "hives", color: "#7c4dff", cell: [-1, 0],
@@ -61,7 +61,7 @@
     { id: "versoes", label: "Versões", title: "Versões", icon: "versions", color: "#6200ea", cell: [0, 2],
       desc: "O que mudou em cada versão", keys: "novidades changelog historico release" },
     { id: "duvidas", label: "Dúvidas", title: "Dúvidas", icon: "help", color: "#ffab00", dark: true, cell: [-2, 2],
-      desc: "Perguntas frequentes", keys: "ajuda faq perguntas problema" },
+      desc: "Perguntas frequentes", keys: "ajuda faq perguntas problema gestos navegacao barra botoes" },
     { id: "sobre", label: "Sobre", title: "Sobre", icon: "about", color: "#c51162", cell: [-2, 0],
       desc: "Quem faz o Hexa, licença", keys: "autor licenca miguel creditos direitos" }
   ];
