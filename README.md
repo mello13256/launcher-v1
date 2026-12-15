@@ -1,5 +1,8 @@
 # Hexa — launcher Android de colmeias hexagonais
 
+**Site e download:** https://mello13256.github.io/launcher-v1/ (pasta `docs/`, publicada pelo GitHub Pages).
+Link direto para a última versão: https://github.com/mello13256/launcher-v1/releases/latest/download/hexa.apk
+
 Launcher pessoal para Android construído em torno de unidades hexagonais. Cada colmeia abre uma
 aplicação com um toque. Combinações de colmeias, a pesquisa instantânea e um widget de música
 expansível dão acesso direto a qualquer aplicação instalada.

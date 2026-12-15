@@ -90,8 +90,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="v2.0.${HEXA_BUILD_NUMBER}"
-          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/hexa-${tag}.apk"
-          gh release create "$tag" "$RUNNER_TEMP/hexa-${tag}.apk" \
+          # Always the same file name, so .../releases/latest/download/hexa.apk is a stable link.
+          mkdir -p "$RUNNER_TEMP/release"
+          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/release/hexa.apk"
+          gh release create "$tag" "$RUNNER_TEMP/release/hexa.apk" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Hexa ${tag#v}" --notes "Build ${GITHUB_SHA::7}: $(git log -1 --format=%s)"
 
