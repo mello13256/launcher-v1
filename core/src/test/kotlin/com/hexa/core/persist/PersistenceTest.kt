@@ -26,6 +26,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -116,16 +117,18 @@ class PersistenceTest {
         val text = ConfigCodec.encode(v1)
         assertFalse(text.contains("\"q\""))
         val migrated = ConfigCodec.decode(text)
-        assertEquals(2, migrated.version)
+        assertEquals(com.hexa.core.model.CONFIG_VERSION, migrated.version)
         assertEquals(16, migrated.hives.size)
         for (h in migrated.hives) {
             val slot = if (h.id == CENTER_HIVE_ID) CENTER_SLOT else spec.fillOrder[h.id]
             assertEquals(Arrangement.cellOfSlot(spec, slot), h.cell)
         }
-        assertEquals(1.3f, migrated.hive(CENTER_HIVE_ID).sizeScale, 0.001f)
+        // The centre stays bigger than the rest, but only until it touches its neighbours.
+        assertTrue(migrated.hive(CENTER_HIVE_ID).sizeScale > 1.1f)
+        assertNull(com.hexa.core.layout.Placement.firstClash(migrated.hives, migrated.layout))
         assertEquals(0xFF000003, migrated.hive(3).color)
         assertEquals(v1.combos, migrated.combos)
-        // Saved again, it is a normal version 2 file.
+        // Saved again, it is a normal current file.
         assertEquals(migrated, ConfigCodec.decode(ConfigCodec.encode(migrated)))
     }
 

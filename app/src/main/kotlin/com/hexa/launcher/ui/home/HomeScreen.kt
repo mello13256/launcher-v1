@@ -323,7 +323,7 @@ private fun HomeContent(
             LockBanner(vm, Modifier.offset { IntOffset(0, (insetTop + margin).roundToInt()) })
         }
         if (game != null && !locked) {
-            GameBar(game, onRestart = { game.restart() }, onExit = vm::stopGame, modifier = Modifier.offset { IntOffset(0, (insetTop + margin).roundToInt()) })
+            GameBar(game, onRestart = { game.restart() }, onGames = vm::backToGames, onExit = vm::stopGame, modifier = Modifier.offset { IntOffset(0, (insetTop + margin).roundToInt()) })
         }
     }
 }

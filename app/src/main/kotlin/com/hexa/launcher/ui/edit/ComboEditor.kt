@@ -53,7 +53,6 @@ import com.hexa.core.apps.TargetStatus
 import com.hexa.core.combo.ComboMatcher
 import com.hexa.core.combo.ComboValidator
 import com.hexa.core.layout.HiveGridEngine
-import com.hexa.core.layout.cell
 import com.hexa.core.model.ComboConfig
 import com.hexa.core.model.LauncherAction
 import com.hexa.core.model.LauncherConfig
@@ -97,7 +96,7 @@ fun MiniHoneycomb(editor: EditorModel, config: LauncherConfig, highlight: List<I
         }
         val paths = remember(geometry, config.hives, config.layout.cornerRadius) {
             config.hives.associate { hv ->
-                hv.id to Path().also { HexPaths.hexagon(it, geometry.x(hv.cell), geometry.y(hv.cell), geometry.radiusOf(hv), true, config.layout.cornerRadius) }
+                hv.id to Path().also { HexPaths.hexagon(it, geometry.xOf(hv), geometry.yOf(hv), geometry.radiusOf(hv), true, config.layout.cornerRadius) }
             }
         }
         Canvas(
@@ -111,7 +110,7 @@ fun MiniHoneycomb(editor: EditorModel, config: LauncherConfig, highlight: List<I
                 val count = highlight.count { it == hive.id }
                 drawHive(
                     path = paths.getValue(hive.id),
-                    cx = geometry.x(hive.cell), cy = geometry.y(hive.cell), r = geometry.radiusOf(hive), pointyTop = true,
+                    cx = geometry.xOf(hive), cy = geometry.yOf(hive), r = geometry.radiusOf(hive), pointyTop = true,
                     hive = hive,
                     icon = visuals.icons[hive.id],
                     image = hive.image?.let { visuals.images[it.path] },

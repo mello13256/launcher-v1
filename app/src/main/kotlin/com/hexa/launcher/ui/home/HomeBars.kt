@@ -89,6 +89,8 @@ fun EditBars(vm: HomeViewModel) {
                     BarButton("Todas", null, vm::selectAll)
                     BarButton("Mudar em massa", Glyph.EDIT, { if (vm.selected.isNotEmpty()) vm.showBulkEditor = true })
                     BarButton("Juntar", Glyph.PLUS, vm::joinSelected)
+                    BarButton("Agrupar", null, vm::groupSelected)
+                    if (vm.selected.any { id -> vm.config.value.hiveOrNull(id)?.group != null }) BarButton("Desagrupar", null, vm::ungroupSelected)
                     BarButton("Apagar", Glyph.CLOSE, { if (vm.selected.isNotEmpty()) vm.confirmDelete = true }, danger = true)
                     BarButton("Terminar seleção", null, vm::clearSelection)
                 }
@@ -143,7 +145,7 @@ fun LockBanner(vm: HomeViewModel, modifier: Modifier = Modifier) {
 
 /** Title, status, best score and controls of the game being played on the hives. */
 @Composable
-fun GameBar(game: GameSession, onRestart: () -> Unit, onExit: () -> Unit, modifier: Modifier = Modifier) {
+fun GameBar(game: GameSession, onRestart: () -> Unit, onGames: () -> Unit, onExit: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(
             Modifier
@@ -156,11 +158,24 @@ fun GameBar(game: GameSession, onRestart: () -> Unit, onExit: () -> Unit, modifi
             Column(Modifier.weight(1f)) {
                 Text(game.kind.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(game.status, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
-                if (game.best > 0) Text("Recorde: ${game.best}", color = HexaColors.Accent, fontSize = 11.sp)
+                if (game.best > 0) Text("Recorde: " + GameSession.formatScore(game.kind, game.best), color = HexaColors.Accent, fontSize = 11.sp)
             }
-            BarButton(if (game.finished) "Jogar de novo" else "Recomeçar", null, onRestart)
-            Spacer(Modifier.width(6.dp))
-            BarButton("Sair", Glyph.CLOSE, onExit)
+            if (!game.finished) {
+                BarButton("Recomeçar", null, onRestart)
+                Spacer(Modifier.width(6.dp))
+                BarButton("Sair", Glyph.CLOSE, onExit)
+            }
+        }
+        // At the end: play again, pick another game, or leave.
+        if (game.finished) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                BarButton("Tentar de novo", null, onRestart, strong = true)
+                BarButton("Jogos", Glyph.PLAY, onGames)
+                BarButton("Sair", Glyph.CLOSE, onExit)
+            }
         }
     }
 }

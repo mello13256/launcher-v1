@@ -195,10 +195,14 @@ private fun LookTab(editor: EditorModel, hive: HiveConfig) {
             HiveVisual.IMAGE_WITH_ICON to "Imagem + ícone",
             HiveVisual.IMAGE to "Só imagem",
             HiveVisual.COLOR to "Só cor",
+            HiveVisual.SYMBOL to "Símbolo",
         ),
         hive.visual,
-        { v -> editor.updateHive(id) { it.copy(visual = v) } },
+        { v -> editor.updateHive(id) { it.copy(visual = v, symbol = if (v == HiveVisual.SYMBOL) it.symbol ?: "star" else it.symbol) } },
     )
+    if (hive.visual == HiveVisual.SYMBOL) {
+        SymbolPicker(hive.symbol, hive.color, { key -> editor.updateHive(id) { it.copy(symbol = key, visual = HiveVisual.SYMBOL) } })
+    }
     if ((hive.visual == HiveVisual.IMAGE || hive.visual == HiveVisual.IMAGE_WITH_ICON) && hive.image == null) {
         Hint("Escolhe uma imagem no separador Imagem.")
     }
@@ -206,7 +210,8 @@ private fun LookTab(editor: EditorModel, hive: HiveConfig) {
     ColorPicker(hive.color) { c -> editor.updateHive(id) { it.copy(color = c) } }
     LabeledSlider("Opacidade", hive.opacity, 0f..1f, "${(hive.opacity * 100).toInt()}%", { v -> editor.updateHive(id) { it.copy(opacity = v) } })
     SectionTitle("Tamanho")
-    LabeledSlider("Tamanho da colmeia", hive.sizeScale, 0.5f..1.8f, "${(hive.sizeScale * 100).toInt()}%", { v -> editor.updateHive(id) { it.copy(sizeScale = v) } })
+    LabeledSlider("Tamanho da colmeia", hive.sizeScale, 0.5f..1.8f, "${(hive.sizeScale * 100).toInt()}%", { v -> editor.resizeHives(setOf(id), v) })
+    Hint("As colmeias à volta afastam-se para dar espaço: nunca se sobrepõem.")
     LabeledSlider("Tamanho do ícone", hive.iconScale, 0.3f..0.9f, "${(hive.iconScale * 100).toInt()}%", { v -> editor.updateHive(id) { it.copy(iconScale = v) } })
     SectionTitle("Contorno")
     LabeledSlider("Espessura", hive.outlineWidth, 0f..6f, if (hive.outlineWidth < 0.25f) "Sem contorno" else "%.1f dp".format(hive.outlineWidth), { v ->

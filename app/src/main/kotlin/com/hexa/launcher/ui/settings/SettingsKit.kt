@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,7 @@ import com.hexa.launcher.ui.hex.Glyph
 import com.hexa.launcher.ui.hex.GlyphIcon
 import com.hexa.launcher.ui.hex.HexPaths
 import com.hexa.launcher.ui.hex.HexagonShape
+import com.hexa.launcher.ui.hex.drawSymbol
 import com.hexa.launcher.ui.theme.HexaColors
 import com.hexa.launcher.ui.theme.LocalAnim
 import kotlin.math.roundToInt
@@ -150,6 +152,8 @@ class HexCellItem(
     val color: Color,
     val glyph: Glyph? = null,
     val onClick: () -> Unit,
+    /** A hive symbol (HiveSymbols key), drawn instead of [glyph]. */
+    val symbol: String? = null,
     val onLongClick: (() -> Unit)? = null,
 )
 
@@ -188,7 +192,13 @@ fun HexHoneycomb(items: List<HexCellItem>, modifier: Modifier = Modifier, perRow
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (item.glyph != null) GlyphIcon(item.glyph, Color.White, size = hexW * 0.24f)
+                        if (item.symbol != null) {
+                            Canvas(Modifier.size(hexW * 0.24f)) {
+                                drawSymbol(item.symbol, Offset(size.width / 2f, size.height / 2f), size.width, Color.White)
+                            }
+                        } else if (item.glyph != null) {
+                            GlyphIcon(item.glyph, Color.White, size = hexW * 0.24f)
+                        }
                         Text(item.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                         if (item.subtitle.isNotEmpty()) {
                             Text(item.subtitle, color = Color.White.copy(alpha = 0.75f), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)

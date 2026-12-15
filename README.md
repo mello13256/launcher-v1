@@ -51,7 +51,15 @@ app/    aplicação Android
 - **Bloqueio por padrão** (opcional, desligado por omissão): uma sequência de toques em colmeias,
   repetições incluídas (um toque duplo conta como dois toques na mesma colmeia). Guardado como
   hash SHA-256 com sal; após 5 erros, esperas crescentes.
-- **Jogos nas colmeias** (*Definições → Jogos*): Memória, Sequência e Caça à colmeia.
+- **13 jogos nas colmeias** (*Definições → Jogos*): Memória, Sequência, Caça à colmeia, Por ordem,
+  Abelhas e vespas, A diferente, Luzes, Reflexo, Soma 10, Ao contrário, Inundação, Conta certa e
+  Padrão. No fim: tentar de novo, voltar à lista de jogos ou sair.
+- **As colmeias nunca se sobrepõem**: quando uma colmeia cresce, as vizinhas afastam-se (o espaço
+  que ela ocupa na grelha cresce com ela).
+- **Mão livre** (*Definições → Colmeias*): sem casas fixas; uma colmeia largada perto de outra
+  encaixa-se nela. **Grupos**: selecionar várias colmeias e "Agrupar" para as mover sempre juntas.
+- **70 símbolos** para pôr nas colmeias (estilo "Símbolo" no editor), dos Material Icons (Apache 2.0).
+- **Apoie-me**: separador com a chave Pix do autor (conta brasileira).
 - **Predefinições**: guardar o aspeto atual e voltar a ele; cada predefinição é um hexágono.
 - **Barra de pesquisa** opcional: em baixo, em cima ou em qualquer altura (arrastar em modo de
   edição), visível, semi-invisível ou invisível.

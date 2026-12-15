@@ -30,7 +30,7 @@ class SettingsActivity : ComponentActivity() {
         val editor = EditorModel(graph, lifecycleScope)
         setContent {
             HexaTheme(AnimPrefs(true, 1f)) {
-                SettingsScreen(editor = editor, activity = this, onClose = ::finish)
+                SettingsScreen(editor = editor, activity = this, onClose = ::finish, initialTab = intent.getStringExtra(EXTRA_TAB))
             }
         }
     }
@@ -45,6 +45,11 @@ class SettingsActivity : ComponentActivity() {
         graph.pendingHome.value = request
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
+    }
+
+    companion object {
+        /** Settings tab to open first ("games", "support", ...). */
+        const val EXTRA_TAB = "tab"
     }
 
     fun isDefaultHome(): Boolean {

@@ -3,6 +3,9 @@ package com.hexa.core.persist
 import com.hexa.core.combo.ComboMatcher
 import com.hexa.core.layout.Arrangement
 import com.hexa.core.layout.Cell
+import com.hexa.core.layout.Field
+import com.hexa.core.layout.Placement
+import com.hexa.core.layout.Pt
 import com.hexa.core.layout.LayoutPresets
 import com.hexa.core.layout.at
 import com.hexa.core.layout.cell
@@ -49,15 +52,21 @@ object ConfigCodec {
             if (h.id < 0 || !seen.add(h.id) || hives.size >= MAX_HIVES) continue
             hives += clampHive(h)
         }
-        // Two hives in one cell: the later one moves to the nearest free cell.
-        val used = HashSet<Cell>()
-        val placed = hives.map { h ->
-            var c = h.cell
-            if (!used.add(c)) {
-                c = Cell.spiral(c, 60).first { it !in used }
-                used += c
+        val freeHand = migrated.layout.freeHand
+        val placed = if (freeHand) {
+            // Free-hand: every hive needs its own position (a missing one starts at its cell).
+            hives.map { h -> if (h.fx == null || h.fy == null) Placement.place(h, Pt.of(h.cell), true) else h }
+        } else {
+            // Two hives in one cell: the later one moves to the nearest free cell.
+            val used = HashSet<Cell>()
+            hives.map { h ->
+                var c = h.cell
+                if (!used.add(c)) {
+                    c = Cell.spiral(c, 60).first { it !in used }
+                    used += c
+                }
+                h.copy(fx = null, fy = null).at(c)
             }
-            h.at(c)
         }
         val ids = placed.map { it.id }.toSet()
 
@@ -86,7 +95,7 @@ object ConfigCodec {
             val wh = w.h.coerceIn(0.05f, 1f)
             w.copy(w = ww, h = wh, x = w.x.coerceIn(0f, 1f - ww), y = w.y.coerceIn(0f, 1f - wh))
         }
-        return migrated.copy(
+        val repaired = migrated.copy(
             version = CONFIG_VERSION,
             hives = placed,
             combos = combos,
@@ -113,6 +122,15 @@ object ConfigCodec {
                 holdMs = migrated.interaction.holdMs.coerceIn(InteractionSettings.MIN_HOLD_MS, InteractionSettings.MAX_HOLD_MS),
             ),
         )
+        // Before version 3 hives could cover each other. Version 1 drew the centre hive a bit
+        // bigger than its cell: it shrinks to touch its neighbours, so the picture stays the same.
+        // Version 2 hives were made bigger on purpose: they keep their size and push the rest.
+        val settled = when {
+            config.version < 2 -> Placement.shrinkToFit(repaired)
+            config.version < 3 -> Placement.settle(repaired, emptySet(), Field.UNBOUNDED) ?: Placement.shrinkToFit(repaired)
+            else -> repaired
+        }
+        return Placement.cleanGroups(settled)
     }
 
     /**
@@ -145,6 +163,10 @@ object ConfigCodec {
     }
 
     private fun clampHive(h: HiveConfig) = h.copy(
+        fx = h.fx?.takeIf { it.isFinite() }?.coerceIn(-80f, 80f),
+        fy = h.fy?.takeIf { it.isFinite() }?.coerceIn(-80f, 80f),
+        group = h.group?.takeIf { it > 0 },
+        symbol = h.symbol?.take(40),
         opacity = h.opacity.coerceIn(0f, 1f),
         iconScale = h.iconScale.coerceIn(0.3f, 0.9f),
         sizeScale = h.sizeScale.coerceIn(0.5f, 1.8f),

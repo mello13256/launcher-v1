@@ -29,6 +29,9 @@ import com.hexa.launcher.widgets.Backdrop
 import com.hexa.launcher.widgets.WidgetActions
 import com.hexa.launcher.widgets.WidgetHost
 import com.hexa.core.layout.Cell
+import com.hexa.core.layout.Field
+import com.hexa.core.layout.Placement
+import com.hexa.core.layout.Pt
 import com.hexa.core.layout.FieldGeometry
 import com.hexa.core.layout.cell
 import com.hexa.core.security.LockThrottle
@@ -60,7 +63,8 @@ interface LaunchHost {
     val rootView: View
     fun haptic(kind: Haptic)
     fun toast(message: String)
-    fun openSettings()
+    /** Opens the settings, on [tab] when given ("games", ...). */
+    fun openSettings(tab: String? = null)
     fun startIntent(intent: Intent): Boolean
 
     /** Shows the system dialog that allows the launcher to bind a widget. */
@@ -84,6 +88,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app), WidgetActions {
 
     var host: LaunchHost? = null
     var placement: FieldPlacement? = null
+        set(value) {
+            field = value
+            editor.field = value?.geometry ?: Field.UNBOUNDED
+        }
 
     // ---- overlays -----------------------------------------------------------------------------
 
@@ -248,8 +256,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app), WidgetActions {
         val hive = config.value.hiveOrNull(id) ?: return null
         val r = p.geometry.radiusOf(hive)
         val hw = r * SQRT3 / 2f
-        val x = p.originX + p.geometry.x(hive.cell)
-        val y = p.originY + p.geometry.y(hive.cell)
+        val x = p.originX + p.geometry.xOf(hive)
+        val y = p.originY + p.geometry.yOf(hive)
         return Rect((x - hw).toInt(), (y - r).toInt(), (x + hw).toInt(), (y + r).toInt())
     }
 
@@ -432,7 +440,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app), WidgetActions {
     var showBulkEditor by mutableStateOf(false)
     var showWidgetPicker by mutableStateOf(false)
 
-    private fun fits(c: Cell): Boolean = placement?.geometry?.fits(c) ?: true
 
     /** Confirmation dialog for deleting the selected hives. */
     var confirmDelete by mutableStateOf(false)
@@ -475,11 +482,40 @@ class HomeViewModel(app: Application) : AndroidViewModel(app), WidgetActions {
     }
 
     fun moveHive(hiveId: Int, target: Cell) {
-        editor.moveHive(hiveId, target, ::fits)?.let { host?.toast(it) }
+        editor.moveHive(hiveId, target)?.let { host?.toast(it) }
     }
 
     fun moveGroup(ids: Set<Int>, delta: Cell) {
-        editor.moveGroup(ids, delta, ::fits)?.let { host?.toast(it) }
+        editor.moveGroup(ids, delta)?.let { host?.toast(it) }
+    }
+
+    /** Free-hand drag of [ids] by [delta] cell radii; they snap to nearby edges. */
+    fun moveFree(ids: Set<Int>, delta: Pt) {
+        editor.moveFree(ids, delta)?.let { host?.toast(it) }
+    }
+
+    /** What moves when [hiveId] is dragged: the selection it is in, else its group, else itself. */
+    fun dragSetFor(hiveId: Int): Set<Int> =
+        if (multiSelect && hiveId in selected) selected else Placement.groupOf(config.value, hiveId)
+
+    /** Turns the selection into a group that always moves together. */
+    fun groupSelected() {
+        if (selected.size < 2) {
+            host?.toast("Seleciona pelo menos duas colmeias")
+            return
+        }
+        editor.makeGroup(selected)
+        host?.toast("Grupo criado: arrasta uma delas e o grupo vai junto")
+        clearSelection()
+    }
+
+    fun ungroupSelected() {
+        if (selected.none { config.value.hiveOrNull(it)?.group != null }) {
+            host?.toast("Nenhuma das colmeias selecionadas está num grupo")
+            return
+        }
+        editor.ungroup(selected)
+        host?.toast("Grupo desfeito")
     }
 
     fun joinSelected() {
@@ -489,12 +525,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app), WidgetActions {
         }
         // The first selected hive stays put; the others gather around it.
         val order = config.value.hives.map { it.id }.filter { it in selected }
-        editor.join(order, ::fits)
+        editor.join(order)
     }
 
     fun addHive() {
         val near = placement?.let { it.geometry.cellAt(it.geometry.cx, it.geometry.cy) } ?: Cell.ORIGIN
-        editor.addHive(near, ::fits)
+        editor.addHive(near)
             .onSuccess { id -> if (!multiSelect) selectHive(id) }
             .onFailure { host?.toast(it.message ?: "Não foi possível adicionar") }
     }
@@ -612,7 +648,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app), WidgetActions {
         val existing = config.value.widgets
         val top = 0.05f
         val hivesTop = placement?.let { p ->
-            config.value.hives.minOfOrNull { p.originY + p.geometry.y(it.cell) - p.geometry.radiusOf(it) }?.div(screenH)
+            config.value.hives.minOfOrNull { p.originY + p.geometry.yOf(it) - p.geometry.radiusOf(it) }?.div(screenH)
         } ?: 0.5f
         fun clear(y: Float) = existing.none { y < it.y + it.h && it.y < y + h }
         val spots = generateSequence(top) { it + 0.02f }.takeWhile { it + h <= 0.95f }.toList()
@@ -700,12 +736,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app), WidgetActions {
         closeSearch()
         game?.stop()
         val prefs = getApplication<Application>().getSharedPreferences("hexa_games", android.content.Context.MODE_PRIVATE)
-        game = GameSession(kind, hives.map { GameSession.HiveRef(it.id, it.color) }, viewModelScope, prefs) { host?.haptic(it) }
+        val c = config.value
+        // Reading order: top to bottom, then left to right (the flood starts at the first one).
+        val ordered = hives.sortedWith(compareBy({ Math.round(Placement.pos(it, c.layout).y * 2f) }, { Placement.pos(it, c.layout).x }))
+        game = GameSession(kind, ordered.map { GameSession.HiveRef(it.id, it.color) }, Placement.neighbours(c), viewModelScope, prefs) { host?.haptic(it) }
     }
 
     fun stopGame() {
         game?.stop()
         game = null
+    }
+
+    /** Leaves the game for the game list in the settings. */
+    fun backToGames() {
+        stopGame()
+        host?.openSettings("games")
     }
 
     /** Does what was chosen in settings (a game, edit mode, a new widget) once home is in front. */

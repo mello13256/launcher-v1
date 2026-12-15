@@ -73,7 +73,8 @@ object Axial {
 /**
  * Where the grid is on screen. [cell] is the distance from a cell centre to its corners (the
  * hexagon radius including half of the gap); [drawn] is the radius of a hexagon at size 1.
- * Cell (0, 0) is centred at ([cx], [cy]).
+ * Cell (0, 0) is centred at ([cx], [cy]). With [freeHand] hives are placed by their own
+ * free-hand position instead of their cell.
  */
 data class FieldGeometry(
     val cell: Float,
@@ -82,9 +83,25 @@ data class FieldGeometry(
     val cy: Float,
     val width: Float,
     val height: Float,
-) {
+    val freeHand: Boolean = false,
+) : Field {
     fun x(c: Cell): Float = cx + Axial.unitX(c) * cell
     fun y(c: Cell): Float = cy + Axial.unitY(c) * cell
+
+    /** Centre of [h] on screen. */
+    fun xOf(h: HiveConfig): Float = cx + Placement.pos(h, freeHand).x * cell
+    fun yOf(h: HiveConfig): Float = cy + Placement.pos(h, freeHand).y * cell
+
+    /** A screen point in cell radii from the middle of the field. */
+    fun toUnits(x: Float, y: Float): Pt = Pt((x - cx) / cell, (y - cy) / cell)
+
+    /** True when a size-1 hexagon centred at [p] (cell radii) is inside the field. */
+    override fun fits(p: Pt): Boolean {
+        val px = cx + p.x * cell
+        val py = cy + p.y * cell
+        val hw = drawn * SQRT3 / 2f
+        return px - hw >= -0.5f && px + hw <= width + 0.5f && py - drawn >= -0.5f && py + drawn <= height + 0.5f
+    }
 
     fun radiusOf(hive: HiveConfig): Float = drawn * hive.sizeScale
 
@@ -92,12 +109,7 @@ data class FieldGeometry(
     fun cellAt(x: Float, y: Float): Cell = Axial.round((x - cx) / cell, (y - cy) / cell)
 
     /** True when the whole hexagon of [c] (at size 1) is inside the field. */
-    fun fits(c: Cell): Boolean {
-        val px = x(c)
-        val py = y(c)
-        val hw = drawn * SQRT3 / 2f
-        return px - hw >= -0.5f && px + hw <= width + 0.5f && py - drawn >= -0.5f && py + drawn <= height + 0.5f
-    }
+    override fun fits(c: Cell): Boolean = fits(Pt.of(c))
 
     /** Every cell whose hexagon fits in the field. */
     fun cells(): List<Cell> {
@@ -120,8 +132,8 @@ data class FieldGeometry(
         var best: HiveConfig? = null
         var bestScore = Float.MAX_VALUE
         for (h in hives) {
-            val hx = x(h.cell)
-            val hy = y(h.cell)
+            val hx = xOf(h)
+            val hy = yOf(h)
             val reach = max(radiusOf(h), cell * min(1f, h.sizeScale.coerceAtLeast(0.75f))) * 1.04f
             if (!HexMath.contains(x - hx, y - hy, reach, true)) continue
             val score = hypot(x - hx, y - hy) / reach
@@ -151,15 +163,15 @@ object HiveGridEngine {
             var ext = 0f
             var extY = 0f
             for (h in hives) {
-                val c = h.cell
+                val p = Placement.pos(h, layout.freeHand)
                 val s = h.sizeScale.coerceIn(0.5f, 1.8f) * drawnFactor
-                ext = max(ext, abs(Axial.unitX(c)) + s * SQRT3 / 2f)
-                extY = max(extY, abs(Axial.unitY(c)) + s)
+                ext = max(ext, abs(p.x) + s * SQRT3 / 2f)
+                extY = max(extY, abs(p.y) + s)
             }
             val fit = min(width / 2f / ext, height / 2f / extY)
             cell = min(cell, fit)
         }
         cell = cell.coerceAtLeast(1f)
-        return FieldGeometry(cell, cell * drawnFactor, width / 2f, height / 2f, width, height)
+        return FieldGeometry(cell, cell * drawnFactor, width / 2f, height / 2f, width, height, layout.freeHand)
     }
 }

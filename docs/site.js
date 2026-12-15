@@ -43,7 +43,7 @@
     { id: "instalar", label: "Instalar", title: "Como instalar", icon: "install", color: "#3d5afe", cell: [0, -1],
       desc: "Passo a passo no celular", keys: "como apk tela inicial padrao launcher voltar" },
     { id: "jogos", label: "Jogos", title: "Jogos nas colmeias", icon: "games", color: "#ff4081", cell: [1, -1],
-      desc: "Memória, Sequência e Caça", keys: "jogar memoria sequencia caca jogo" },
+      desc: "13 jogos, nas suas colmeias", keys: "jogar memoria sequencia caca jogo luzes reflexo inundacao padrao" },
     { id: "widgets", label: "Widgets", title: "Widgets com vidro", icon: "widgets", color: "#00b8d4", cell: [1, 0],
       desc: "Widgets do Android com blur", keys: "blur vidro relogio clima desfoque" },
     { id: "combinacoes", label: "Combinações", title: "Combinações", icon: "combo", color: "#d500f9", cell: [0, 1],

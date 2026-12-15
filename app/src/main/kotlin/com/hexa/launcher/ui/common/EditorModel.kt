@@ -11,6 +11,9 @@ import com.hexa.core.combo.ComboIssue
 import com.hexa.core.combo.ComboValidator
 import com.hexa.core.layout.Arrangement
 import com.hexa.core.layout.Cell
+import com.hexa.core.layout.Field
+import com.hexa.core.layout.Placement
+import com.hexa.core.layout.Pt
 import com.hexa.core.model.ComboConfig
 import com.hexa.core.model.HiveConfig
 import com.hexa.core.model.HiveVisual
@@ -88,11 +91,34 @@ class EditorModel(val graph: LauncherGraph, private val scope: CoroutineScope) {
 
     fun setLongPressAction(id: Int, action: LauncherAction) = updateHive(id) { it.copy(longPressAction = action) }
 
+    /**
+     * The visible part of the home field, set by the home screen once it is laid out. Moves,
+     * additions and size changes keep hives inside it.
+     */
+    var field: Field = Field.UNBOUNDED
+
     /** Returns an error message or null. */
-    fun moveHive(id: Int, target: Cell, fits: (Cell) -> Boolean): String? = applyMove(Arrangement.move(config.value, id, target, fits))
+    fun moveHive(id: Int, target: Cell): String? = applyMove(Arrangement.move(config.value, id, target, field))
 
     /** Moves the hives [ids] by [delta] cells. Returns an error message or null. */
-    fun moveGroup(ids: Set<Int>, delta: Cell, fits: (Cell) -> Boolean): String? = applyMove(Arrangement.moveGroup(config.value, ids, delta, fits))
+    fun moveGroup(ids: Set<Int>, delta: Cell): String? = applyMove(Arrangement.moveGroup(config.value, ids, delta, field))
+
+    /** Free-hand: moves [ids] by [delta] cell radii, snapping to nearby edges. Error message or null. */
+    fun moveFree(ids: Set<Int>, delta: Pt): String? {
+        val moved = Placement.moveFree(config.value, ids, delta, field) ?: return "Não há espaço para isso aqui"
+        graph.config.set(moved)
+        return null
+    }
+
+    /** Sets the size of [ids]; hives in the way move aside (never overlapping). */
+    fun resizeHives(ids: Set<Int>, size: Float) = update { Placement.resize(it, ids, size, field) }
+
+    /** Turns free-hand placement on or off (back on the grid every hive takes the nearest free cell). */
+    fun setFreeHand(on: Boolean) = update { if (on) Placement.toFreeHand(it) else Placement.toGrid(it, field) }
+
+    fun makeGroup(ids: Set<Int>) = update { Placement.makeGroup(it, ids) }
+
+    fun ungroup(ids: Set<Int>) = update { Placement.ungroup(it, ids) }
 
     private fun applyMove(r: Arrangement.MoveResult): String? = when (r) {
         is Arrangement.MoveResult.Moved -> {
@@ -102,11 +128,11 @@ class EditorModel(val graph: LauncherGraph, private val scope: CoroutineScope) {
         is Arrangement.MoveResult.Rejected -> r.reason
     }
 
-    fun join(ids: List<Int>, fits: (Cell) -> Boolean) = update { Arrangement.join(it, ids, fits) }
+    fun join(ids: List<Int>) = update { Arrangement.join(it, ids, field) }
 
     /** Adds an empty hive near [near]; returns its id, or an error message. */
-    fun addHive(near: Cell, fits: (Cell) -> Boolean, likeHive: Int? = null): Result<Int> =
-        when (val r = Arrangement.add(config.value, near, fits, likeHive?.let { config.value.hiveOrNull(it) })) {
+    fun addHive(near: Cell, likeHive: Int? = null): Result<Int> =
+        when (val r = Arrangement.add(config.value, near, field, likeHive?.let { config.value.hiveOrNull(it) })) {
             is Arrangement.AddResult.Added -> {
                 graph.config.set(r.config)
                 Result.success(r.hiveId)
@@ -126,7 +152,7 @@ class EditorModel(val graph: LauncherGraph, private val scope: CoroutineScope) {
         c.copy(hives = c.hives.map { if (it.id in ids) transform(it) else it })
     }
 
-    fun resetHive(id: Int) = updateHive(id) { HiveConfig(id = id, q = it.q, r = it.r, color = it.color) }
+    fun resetHive(id: Int) = updateHive(id) { HiveConfig(id = id, q = it.q, r = it.r, fx = it.fx, fy = it.fy, group = it.group, color = it.color) }
 
     fun importHiveImage(id: Int, uri: Uri, onDone: (Boolean) -> Unit = {}) {
         scope.launch {

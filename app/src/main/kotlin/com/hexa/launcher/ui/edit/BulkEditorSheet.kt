@@ -56,14 +56,17 @@ fun BulkEditorSheet(editor: EditorModel, ids: Set<Int>, onDismiss: () -> Unit) {
             }) { Text("Cores variadas") }
             LabeledSlider("Opacidade", first.opacity, 0f..1f, "${(first.opacity * 100).toInt()}%", { v -> set { it.copy(opacity = v) } })
             SectionTitle("Tamanho")
-            LabeledSlider("Tamanho das colmeias", first.sizeScale, 0.5f..1.8f, "${(first.sizeScale * 100).toInt()}%", { v -> set { it.copy(sizeScale = v) } })
+            LabeledSlider("Tamanho das colmeias", first.sizeScale, 0.5f..1.8f, "${(first.sizeScale * 100).toInt()}%", { v -> editor.resizeHives(ids, v) })
             LabeledSlider("Tamanho dos ícones", first.iconScale, 0.3f..0.9f, "${(first.iconScale * 100).toInt()}%", { v -> set { it.copy(iconScale = v) } })
             SectionTitle("Estilo")
             ChoiceChips(
-                listOf(HiveVisual.ICON to "Ícone", HiveVisual.IMAGE_WITH_ICON to "Imagem + ícone", HiveVisual.IMAGE to "Só imagem", HiveVisual.COLOR to "Só cor"),
+                listOf(HiveVisual.ICON to "Ícone", HiveVisual.IMAGE_WITH_ICON to "Imagem + ícone", HiveVisual.IMAGE to "Só imagem", HiveVisual.COLOR to "Só cor", HiveVisual.SYMBOL to "Símbolo"),
                 first.visual,
-                { v -> set { it.copy(visual = v) } },
+                { v -> set { it.copy(visual = v, symbol = if (v == HiveVisual.SYMBOL) it.symbol ?: "star" else it.symbol) } },
             )
+            if (first.visual == HiveVisual.SYMBOL) {
+                SymbolPicker(first.symbol, first.color, { key -> set { it.copy(symbol = key, visual = HiveVisual.SYMBOL) } })
+            }
             SectionTitle("Contorno")
             LabeledSlider("Espessura", first.outlineWidth, 0f..6f, if (first.outlineWidth < 0.25f) "Sem contorno" else "%.1f dp".format(first.outlineWidth), { v ->
                 set { it.copy(outlineWidth = if (v < 0.25f) 0f else v) }
@@ -71,7 +74,10 @@ fun BulkEditorSheet(editor: EditorModel, ids: Set<Int>, onDismiss: () -> Unit) {
             if (first.outlineWidth > 0f) ColorPicker(first.outlineColor) { c -> set { it.copy(outlineColor = c) } }
             SwitchRow("Mostrar nomes", first.showLabel, { v -> set { it.copy(showLabel = v) } })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = { set { it.copy(opacity = 0.82f, sizeScale = 1f, iconScale = 0.56f, outlineWidth = 0f) } }) { Text("Repor aspeto") }
+                OutlinedButton(onClick = {
+                    set { it.copy(opacity = 0.82f, iconScale = 0.56f, outlineWidth = 0f) }
+                    editor.resizeHives(ids, 1f)
+                }) { Text("Repor aspeto") }
             }
             Spacer(Modifier.padding(bottom = 24.dp))
         }

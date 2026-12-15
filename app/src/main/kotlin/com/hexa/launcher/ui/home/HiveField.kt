@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -57,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import com.hexa.core.apps.TargetStatus
 import com.hexa.core.layout.Cell
 import com.hexa.core.layout.FieldGeometry
+import com.hexa.core.layout.Placement
+import com.hexa.core.layout.Pt
 import com.hexa.core.layout.SQRT3
 import com.hexa.core.layout.cell
 import com.hexa.core.model.HiveConfig
@@ -64,6 +67,7 @@ import com.hexa.core.model.LauncherConfig
 import com.hexa.launcher.ui.hex.HexPaths
 import com.hexa.launcher.ui.hex.HiveDecor
 import com.hexa.launcher.ui.hex.drawGlyph
+import com.hexa.launcher.ui.hex.drawSymbol
 import com.hexa.launcher.ui.hex.drawHive
 import com.hexa.launcher.ui.theme.LocalAnim
 import kotlinx.coroutines.launch
@@ -85,6 +89,8 @@ private class FieldTouchState {
     /** Cell under the finger for the hive that was grabbed. */
     var dropCell by mutableStateOf<Cell?>(null)
     var dragAnchor by mutableStateOf<Cell?>(null)
+    /** Free-hand: where the dragged hives would land (screen, field coordinates); empty if nowhere. */
+    var freePreview by mutableStateOf<Map<Int, Offset>>(emptyMap())
     var flashHives by mutableStateOf<List<Int>>(emptyList())
     val flash = Animatable(0f)
 }
@@ -118,7 +124,18 @@ fun HiveField(
     val game = vm.game
 
     // ---- animated positions: hives glide to new cells and new hives grow in --------------------
-    val target = remember(config.hives, geometry) { config.hives.associate { it.id to Offset(geometry.x(it.cell), geometry.y(it.cell)) } }
+    val target = remember(config.hives, geometry) { config.hives.associate { it.id to Offset(geometry.xOf(it), geometry.yOf(it)) } }
+    // Grid cells where a hive of size 1 would fit without touching anyone (bigger hives keep more room).
+    val freeCells = remember(config.hives, geometry, mode) {
+        if (mode != FieldMode.EDIT || config.layout.freeHand) emptyList()
+        else {
+            val probe = com.hexa.core.model.HiveConfig(id = -1)
+            val layout = config.layout
+            geometry.cells().filter { c ->
+                config.hives.none { h -> Placement.overlaps(Pt.of(c), Placement.rho(probe, layout), Placement.pos(h, layout), Placement.rho(h, layout)) }
+            }
+        }
+    }
     var from by remember { mutableStateOf(target) }
     var to by remember { mutableStateOf(target) }
     val move = remember { Animatable(1f) }
@@ -178,6 +195,13 @@ fun HiveField(
     }
 
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f) }
+    val textPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        }
+    }
     val pending by vm.pending.collectAsState()
 
     Box(
@@ -228,7 +252,9 @@ fun HiveField(
                             val start = down.position
                             var dragging = false
                             var longPressed = false
-                            val group = if (vm.multiSelect && hive.id in vm.selected) vm.selected else setOf(hive.id)
+                            val group = vm.dragSetFor(hive.id)
+                            val freeHand = c.layout.freeHand
+                            fun units(d: Offset) = Pt(d.x / g.cell, d.y / g.cell)
                             val onMove: (PointerInputChange) -> Unit = { change ->
                                 val d = change.position - start
                                 if (!dragging && d.getDistance() > viewConfiguration.touchSlop) {
@@ -238,7 +264,14 @@ fun HiveField(
                                 }
                                 if (dragging) {
                                     touch.dragOffset = d
-                                    touch.dropCell = g.cellAt(change.position.x - o.x, change.position.y - o.y)
+                                    if (freeHand) {
+                                        // Where the group would land, snapped to nearby edges.
+                                        touch.freePreview = Placement.moveFree(cfg, group, units(d), g)
+                                            ?.let { moved -> group.associateWith { id -> moved.hive(id).let { Offset(g.xOf(it), g.yOf(it)) } } }
+                                            ?: emptyMap()
+                                    } else {
+                                        touch.dropCell = g.cellAt(g.xOf(hive) + d.x, g.yOf(hive) + d.y)
+                                    }
                                     change.consume()
                                 }
                             }
@@ -251,12 +284,17 @@ fun HiveField(
                             }
                             if (dragging) {
                                 val drop = touch.dropCell
+                                val offset = touch.dragOffset
                                 touch.dragHives = emptySet()
                                 touch.dragOffset = Offset.Zero
                                 touch.dropCell = null
                                 touch.dragAnchor = null
-                                if (up != null && drop != null) {
-                                    if (group.size > 1) vm.moveGroup(group, drop - hive.cell) else vm.moveHive(hive.id, drop)
+                                touch.freePreview = emptyMap()
+                                if (up != null) {
+                                    if (freeHand) vm.moveFree(group, units(offset))
+                                    else if (drop != null) {
+                                        if (group.size > 1) vm.moveGroup(group, drop - hive.cell) else vm.moveHive(hive.id, drop)
+                                    }
                                 }
                             } else if (up != null && !longPressed) {
                                 vm.onEditTap(hive.id)
@@ -347,7 +385,7 @@ fun HiveField(
             val gameVisuals = game?.visuals
 
             translate(origin.x, origin.y) {
-                if (editing) drawFreeCells(geometry, config.hives, cellPath, touch, dash)
+                if (editing) drawFreeCells(geometry, config.hives, freeCells, cellPath, touch, dash)
                 for (hive in config.hives) {
                     if (hive.id in dragHives) continue
                     val end = to[hive.id] ?: target.getValue(hive.id)
@@ -358,7 +396,7 @@ fun HiveField(
                     scale(grow, pos) {
                         translate(pos.x, pos.y) {
                             if (gameVisuals != null) {
-                                drawGameHive(path, geometry.radiusOf(hive), gameVisuals[hive.id], if (hive.id == pressed) pressValue else 0f)
+                                drawGameHive(path, geometry.radiusOf(hive), gameVisuals[hive.id], if (hive.id == pressed) pressValue else 0f, textPaint)
                             } else {
                                 drawHive(
                                     path = path,
@@ -413,8 +451,8 @@ fun HiveField(
                 val r = geometry.radiusOf(hive)
                 val w = r * SQRT3
                 val h = 2f * r
-                val cx = geometry.x(hive.cell)
-                val cy = geometry.y(hive.cell)
+                val cx = geometry.xOf(hive)
+                val cy = geometry.yOf(hive)
                 val label = labelOf(hive.id).ifEmpty { "Colmeia vazia" }
                 Box(
                     Modifier
@@ -460,12 +498,29 @@ private fun hexPath(radius: Float, corner: Float) = Path().also { HexPaths.hexag
 
 private fun lerp(a: Offset, b: Offset, t: Float) = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
 
-/** Free cells in edit mode: faint dots, and the target outline(s) while dragging. */
-private fun DrawScope.drawFreeCells(g: FieldGeometry, hives: List<HiveConfig>, cellPath: Path, touch: FieldTouchState, dash: PathEffect) {
-    val used = hives.map { it.cell }.toSet()
-    for (c in g.cells()) {
-        if (c in used) continue
+/**
+ * Edit mode guides: on the grid, faint dots on the free cells and the target outline(s) while
+ * dragging; in free-hand mode, the outline(s) where the dragged hives will snap.
+ */
+private fun DrawScope.drawFreeCells(g: FieldGeometry, hives: List<HiveConfig>, freeCells: List<Cell>, cellPath: Path, touch: FieldTouchState, dash: PathEffect) {
+    for (c in freeCells) {
         drawCircle(Color.White.copy(alpha = 0.22f), radius = 2.2f * density, center = Offset(g.x(c), g.y(c)))
+    }
+    if (g.freeHand) {
+        if (touch.dragHives.isEmpty()) return
+        val preview = touch.freePreview
+        for (id in touch.dragHives) {
+            val h = hives.firstOrNull { it.id == id } ?: continue
+            val at = preview[id] ?: (Offset(g.xOf(h), g.yOf(h)) + touch.dragOffset)
+            val ok = preview.isNotEmpty()
+            val k = h.sizeScale.coerceIn(0.5f, 1.8f) / 0.92f
+            translate(at.x, at.y) {
+                scale(k, Offset.Zero) {
+                    drawPath(cellPath, (if (ok) Color.White else Color(0xFFFF5370)).copy(alpha = 0.9f), style = Stroke(2.5f * density / k, pathEffect = dash))
+                }
+            }
+        }
+        return
     }
     val drop = touch.dropCell ?: return
     val anchor = touch.dragAnchor ?: return
@@ -480,8 +535,8 @@ private fun DrawScope.drawFreeCells(g: FieldGeometry, hives: List<HiveConfig>, c
     }
 }
 
-/** A hive during a game: plain colour, optional glow and symbol, no app icon. */
-private fun DrawScope.drawGameHive(path: Path, r: Float, v: GameVisual?, press: Float) {
+/** A hive during a game: plain colour, optional glow and a symbol, number or emoji; no app icon. */
+private fun DrawScope.drawGameHive(path: Path, r: Float, v: GameVisual?, press: Float, textPaint: android.graphics.Paint) {
     val visual = v ?: GameVisual(0xFF1C1E2B)
     scale(1f - 0.07f * press, Offset.Zero) {
         drawPath(path, Color(visual.color).copy(alpha = 0.55f + 0.45f * visual.glow))
@@ -490,6 +545,12 @@ private fun DrawScope.drawGameHive(path: Path, r: Float, v: GameVisual?, press: 
             drawPath(path, Color.White.copy(alpha = 0.8f * visual.glow), style = Stroke(3f * density))
         }
         visual.symbol?.let { drawGlyph(it, Offset.Zero, r * 0.7f, Color.White) }
+        visual.symbolKey?.let { drawSymbol(it, Offset.Zero, r * 0.9f, Color.White) }
+        visual.text?.let { t ->
+            textPaint.textSize = r * (if (t.length > 2) 0.62f else 0.78f)
+            val y = -(textPaint.descent() + textPaint.ascent()) / 2f
+            drawContext.canvas.nativeCanvas.drawText(t, 0f, y, textPaint)
+        }
         if (press > 0f) drawPath(path, Color.White.copy(alpha = 0.2f * press))
     }
 }

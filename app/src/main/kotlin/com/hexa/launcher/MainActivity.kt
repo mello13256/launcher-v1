@@ -121,8 +121,8 @@ class MainActivity : ComponentActivity(), LaunchHost {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    override fun openSettings() {
-        startActivity(Intent(this, SettingsActivity::class.java))
+    override fun openSettings(tab: String?) {
+        startActivity(Intent(this, SettingsActivity::class.java).apply { tab?.let { putExtra(SettingsActivity.EXTRA_TAB, it) } })
     }
 
     override fun startIntent(intent: Intent): Boolean = executor.startIntent(intent)

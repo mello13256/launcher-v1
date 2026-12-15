@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.hexa.core.apps.TargetStatus
@@ -76,7 +77,11 @@ fun DrawScope.drawHive(
                 filterQuality = FilterQuality.Medium,
             )
         }
-        if (status == TargetStatus.EMPTY && (hive.visual != HiveVisual.COLOR || decor.editing)) {
+        if (hive.visual == HiveVisual.SYMBOL) {
+            drawSymbol(hive.symbol, Offset(cx, cy), iconSide, if (status == TargetStatus.MISSING) Color.White.copy(alpha = 0.4f) else Color.White)
+        }
+        val decorative = hive.visual == HiveVisual.COLOR || (hive.visual == HiveVisual.SYMBOL && hive.symbol != null)
+        if (status == TargetStatus.EMPTY && (!decorative || decor.editing)) {
             drawGlyph(Glyph.PLUS, Offset(cx, cy), iconSide * 0.55f, Color.White.copy(alpha = 0.55f))
         }
         if (status == TargetStatus.MISSING) {
@@ -90,6 +95,18 @@ fun DrawScope.drawHive(
         if (decor.press > 0f) drawPath(path, Color.White.copy(alpha = 0.22f * decor.press))
         if (decor.flash > 0f) drawPath(path, FLASH.copy(alpha = 0.55f * decor.flash))
         if (decor.editing) drawPath(path, Color.White.copy(alpha = 0.75f), style = Stroke(1.5f * density, pathEffect = dash))
+    }
+}
+
+/** Draws the built-in symbol [key] in a [side]x[side] square centred on [center]. */
+fun DrawScope.drawSymbol(key: String?, center: Offset, side: Float, color: Color) {
+    val path = key?.let { HiveSymbols.path(it) } ?: return
+    val k = side / 24f
+    withTransform({
+        translate(center.x - side / 2f, center.y - side / 2f)
+        scale(k, k, Offset.Zero)
+    }) {
+        drawPath(path, color)
     }
 }
 

@@ -19,9 +19,11 @@ const val CENTER_SLOT = 0
 
 /**
  * 1: hives in fixed preset slots. 2: hives anywhere on a free hexagonal grid ([HiveConfig.q],
- * [HiveConfig.r]); version 1 files are migrated when read.
+ * [HiveConfig.r]); version 1 files are migrated when read. 3: hives never overlap (larger hives
+ * push their neighbours away), optional free-hand positions and groups; older files are settled
+ * when read.
  */
-const val CONFIG_VERSION = 2
+const val CONFIG_VERSION = 3
 
 /**
  * The full, persisted launcher configuration. Everything the user can customise lives here,
@@ -68,6 +70,9 @@ enum class HiveVisual {
 
     /** Plain colour, no icon or image (recognised by colour/position only). */
     COLOR,
+
+    /** Coloured hexagon with one of the launcher's own symbols ([HiveConfig.symbol]). */
+    SYMBOL,
 }
 
 @Serializable
@@ -110,13 +115,23 @@ data class HiveConfig(
     val image: ImageConfig? = null,
     /** Icon size relative to the hexagon, 0.3..0.9. */
     val iconScale: Float = 0.56f,
-    /** Hexagon size relative to its cell, 0.5..1.8 (larger hives may cover their neighbours). */
+    /** Hexagon size relative to its cell, 0.5..1.8. Larger hives push their neighbours away. */
     val sizeScale: Float = 1f,
     /** Outline width in dp, 0 disables it. */
     val outlineWidth: Float = 0f,
     val outlineColor: Long = 0xFFFFFFFF,
     /** Optional small caption; off by default because hives are recognised visually. */
     val showLabel: Boolean = false,
+    /**
+     * Free-hand position (centre, in cell radii from the middle of the field). Used when
+     * [LayoutConfig.freeHand] is on; [q]/[r] then hold the nearest cell.
+     */
+    val fx: Float? = null,
+    val fy: Float? = null,
+    /** Hives with the same group id move together. Null: not grouped. */
+    val group: Int? = null,
+    /** Name of a built-in symbol, drawn when [visual] is [HiveVisual.SYMBOL]. */
+    val symbol: String? = null,
 )
 
 @Serializable
@@ -143,6 +158,11 @@ data class LayoutConfig(
      * composition shrinks automatically when it would not fit the screen.
      */
     val cellDp: Float = 44f,
+    /**
+     * Free-hand placement: no grid; hives go anywhere, never overlap, and snap to each other's
+     * edges when dropped close by.
+     */
+    val freeHand: Boolean = false,
 )
 
 @Serializable

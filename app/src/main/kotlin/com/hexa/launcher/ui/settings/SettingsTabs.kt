@@ -220,27 +220,92 @@ private fun PatternVerifyDialog(editor: EditorModel, onOk: () -> Unit, onDismiss
 fun GamesTab(activity: SettingsActivity) {
     val prefs = remember { activity.getSharedPreferences("hexa_games", android.content.Context.MODE_PRIVATE) }
     SettingsCard("Jogos nas tuas colmeias") {
-        Hint("Escolhe um jogo: o Hexa volta ao ecrã inicial e o jogo acontece nas tuas próprias colmeias. Botão Voltar ou “Sair” termina.")
+        Hint("Escolhe um jogo: o Hexa volta ao ecrã inicial e o jogo acontece nas tuas próprias colmeias. No fim podes jogar de novo, voltar aqui ou sair.")
     }
-    val colors = listOf(Color(0xFF7C4DFF), Color(0xFF00B8D4), Color(0xFFFF6E40))
-    val glyphs = listOf(Glyph.PLUS, Glyph.PLAY, Glyph.SEARCH)
     HexHoneycomb(
         GameKind.entries.mapIndexed { i, kind ->
             val best = prefs.getInt(GameSession.bestKey(kind), 0)
             HexCellItem(
                 key = kind.name,
                 title = kind.title,
-                subtitle = if (best > 0) "Recorde: $best" + if (kind == GameKind.MEMORY) " jogadas" else "" else "Jogar",
-                color = colors[i % colors.size],
-                glyph = glyphs[i % glyphs.size],
+                subtitle = if (best > 0) "Recorde: " + GameSession.formatScore(kind, best) else "Jogar",
+                color = Color(GAME_COLORS[i % GAME_COLORS.size]),
+                symbol = GAME_SYMBOLS[kind],
                 onClick = { activity.goHome(HomeRequest.Play(kind)) },
             )
         },
-        perRow = 2,
+        perRow = 3,
         modifier = Modifier.padding(vertical = 8.dp),
     )
-    for (kind in GameKind.entries) {
-        SettingsCard(kind.title) { Hint(kind.description) }
+    SettingsCard("Como se joga") {
+        for (kind in GameKind.entries) {
+            Text(kind.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+            Hint(kind.description + if (kind.needsNeighbours) " Usa as colmeias que se tocam." else "")
+        }
+    }
+}
+
+private val GAME_COLORS = listOf(0xFF7C4DFF, 0xFF00B8D4, 0xFFFF6E40, 0xFF3D5AFE, 0xFFFFAB00, 0xFFD500F9, 0xFF00C853, 0xFFFF4081, 0xFF2962FF, 0xFF00BFA5, 0xFFDD2C00, 0xFF6200EA, 0xFFC51162)
+
+private val GAME_SYMBOLS = mapOf(
+    GameKind.MEMORY to "lightbulb",
+    GameKind.SEQUENCE to "music_note",
+    GameKind.HUNT to "bolt",
+    GameKind.ORDER to "rocket_launch",
+    GameKind.WASPS to "park",
+    GameKind.ODD to "palette",
+    GameKind.LIGHTS to "flashlight_on",
+    GameKind.REACTION to "alarm",
+    GameKind.TEN to "calculate",
+    GameKind.REVERSE to "navigation",
+    GameKind.FLOOD to "brush",
+    GameKind.MATH to "school",
+    GameKind.PATTERN to "star",
+)
+
+// ---- support --------------------------------------------------------------------------------------
+
+/** Pix key of the author (a Brazilian bank account). */
+internal const val PIX_KEY = "josefino13256@gmail.com"
+
+@Composable
+fun SupportTab(activity: SettingsActivity) {
+    fun copy() {
+        val cm = activity.getSystemService(android.content.ClipboardManager::class.java)
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Chave Pix", PIX_KEY))
+        Toast.makeText(activity, "Chave Pix copiada", Toast.LENGTH_SHORT).show()
+    }
+    SettingsCard("Apoie o Hexa") {
+        Hint(
+            "O Hexa é gratuito, sem anúncios e sem recolha de dados. Se gostas dele e quiseres apoiar o " +
+                "desenvolvimento, podes contribuir com qualquer valor por Pix. Obrigado!",
+        )
+    }
+    HexHoneycomb(
+        listOf(
+            HexCellItem(
+                key = "pix",
+                title = "Pix",
+                subtitle = "Toca para copiar a chave",
+                color = Color(0xFF00BFA5),
+                symbol = "favorite",
+                onClick = ::copy,
+            ),
+        ),
+        perRow = 1,
+        modifier = Modifier.padding(vertical = 8.dp),
+    )
+    SettingsCard("Pix (Brasil)") {
+        Text("Chave Pix (e-mail)", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+        Text(PIX_KEY, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 4.dp))
+        Button(onClick = ::copy, modifier = Modifier.padding(vertical = 6.dp)) { Text("Copiar chave Pix") }
+        Hint(
+            "Atenção: é uma conta brasileira. O Pix é o sistema de pagamentos instantâneos do Banco Central do " +
+                "Brasil e só funciona a partir de um banco ou app de pagamentos do Brasil, em reais (R\$). " +
+                "Fora do Brasil não é possível usar esta chave.",
+        )
+        Hint("Como fazer: na app do teu banco, abre Pix → Pagar com chave (ou Transferir), cola a chave e escolhe o valor.")
+        Text("Miguel Ososki Barbosa", color = HexaColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
     }
 }
 

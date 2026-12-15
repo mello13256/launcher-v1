@@ -2,10 +2,30 @@ package com.hexa.core.games
 
 import kotlin.random.Random
 
-enum class GameKind(val title: String, val description: String) {
-    MEMORY("Memória", "Vira as colmeias aos pares e encontra os símbolos iguais com o menor número de jogadas."),
-    SEQUENCE("Sequência", "As colmeias acendem por uma ordem; repete-a. A cada ronda a sequência cresce."),
-    HUNT("Caça à colmeia", "Toca na colmeia acesa antes que se apague. 30 segundos, o mais rápido possível."),
+/**
+ * The games played on the home hives. [unit] names the score; when [lowerIsBetter] the best score
+ * is the smallest (moves, time). [needsNeighbours]: the game spreads across touching hives.
+ */
+enum class GameKind(
+    val title: String,
+    val description: String,
+    val unit: String,
+    val lowerIsBetter: Boolean = false,
+    val needsNeighbours: Boolean = false,
+) {
+    MEMORY("Memória", "Vira as colmeias aos pares e encontra os símbolos iguais com o menor número de jogadas.", "jogadas", lowerIsBetter = true),
+    SEQUENCE("Sequência", "As colmeias acendem por uma ordem; repete-a. A cada ronda a sequência cresce.", "pontos"),
+    HUNT("Caça à colmeia", "Toca na colmeia acesa antes que se apague. 30 segundos, o mais rápido possível.", "pontos"),
+    ORDER("Por ordem", "Os números estão espalhados pelas colmeias. Toca-os do 1 em diante, o mais depressa possível.", "ms", lowerIsBetter = true),
+    WASPS("Abelhas e vespas", "Toca nas abelhas amarelas e foge das vespas vermelhas. Três vespas e acabou.", "abelhas"),
+    ODD("A diferente", "Todas as colmeias têm a mesma cor menos uma. Encontra-a: a diferença diminui a cada acerto.", "nível"),
+    LIGHTS("Luzes", "Tocar numa colmeia troca-a e às vizinhas entre acesa e apagada. Apaga todas.", "jogadas", lowerIsBetter = true, needsNeighbours = true),
+    REACTION("Reflexo", "Espera que uma colmeia acenda e toca-lhe logo. Cinco rondas; conta a média.", "ms", lowerIsBetter = true),
+    TEN("Soma 10", "Junta pares de colmeias cujos números somem 10 até não sobrar nenhuma.", "ms", lowerIsBetter = true),
+    REVERSE("Ao contrário", "Como a Sequência, mas repetes as colmeias pela ordem inversa.", "pontos"),
+    FLOOD("Inundação", "Toca numa cor para a espalhar a partir da colmeia marcada. Pinta tudo com poucas jogadas.", "jogadas", lowerIsBetter = true, needsNeighbours = true),
+    MATH("Conta certa", "Resolve a conta: a resposta está numa das colmeias. 45 segundos.", "pontos"),
+    PATTERN("Padrão", "Algumas colmeias acendem por instantes. Toca nas mesmas, por qualquer ordem. Cada nível acende mais uma.", "nível"),
 }
 
 /** Pairs of hidden symbols on the hives. Uses an even number of hives (at most 16 pairs). */
@@ -63,8 +83,8 @@ class MemoryGame(hives: List<Int>, random: Random = Random.Default) {
     }
 }
 
-/** "Simon": repeat a growing sequence of hives. */
-class SequenceGame(private val hives: List<Int>, private val random: Random = Random.Default) {
+/** "Simon": repeat a growing sequence of hives (backwards when [reversed]). */
+class SequenceGame(private val hives: List<Int>, private val random: Random = Random.Default, val reversed: Boolean = false) {
 
     sealed interface Result {
         data object Correct : Result
@@ -88,7 +108,8 @@ class SequenceGame(private val hives: List<Int>, private val random: Random = Ra
     }
 
     fun input(hive: Int): Result {
-        if (sequence[position] != hive) return Result.Wrong
+        val expected = if (reversed) sequence[sequence.size - 1 - position] else sequence[position]
+        if (expected != hive) return Result.Wrong
         position++
         return if (position == sequence.size) Result.RoundComplete else Result.Correct
     }

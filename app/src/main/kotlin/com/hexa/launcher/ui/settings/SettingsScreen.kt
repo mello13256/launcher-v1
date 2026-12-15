@@ -100,6 +100,7 @@ private val TABS = listOf(
     HexTab("games", "Jogos", Glyph.PLAY, "J"),
     HexTab("presets", "Predefinições", null, "★"),
     HexTab("system", "Sistema", Glyph.GEAR, "i"),
+    HexTab("support", "Apoie-me", null, "♥"),
 )
 
 /**
@@ -107,10 +108,10 @@ private val TABS = listOf(
  * immediately and is saved automatically.
  */
 @Composable
-fun SettingsScreen(editor: EditorModel, activity: SettingsActivity, onClose: () -> Unit) {
+fun SettingsScreen(editor: EditorModel, activity: SettingsActivity, onClose: () -> Unit, initialTab: String? = null) {
     val config by editor.config.collectAsState()
     val update = editor::update
-    var tab by rememberSaveable { mutableStateOf(TABS.first().key) }
+    var tab by rememberSaveable { mutableStateOf(TABS.firstOrNull { it.key == initialTab }?.key ?: TABS.first().key) }
     val anim = LocalAnim.current
     val current = TABS.first { it.key == tab }
 
@@ -154,6 +155,7 @@ fun SettingsScreen(editor: EditorModel, activity: SettingsActivity, onClose: () 
                         "games" -> GamesTab(activity)
                         "presets" -> PresetsTab(editor, activity)
                         "system" -> SystemTab(editor, activity)
+                        "support" -> SupportTab(activity)
                     }
                     Spacer(Modifier.height(24.dp))
                 }
@@ -172,6 +174,20 @@ private fun HivesTab(editor: EditorModel, config: LauncherConfig, update: ((Laun
                 "para selecionar várias e mudá-las de uma vez, movê-las em grupo, juntá-las ou apagá-las. “+ Colmeia” acrescenta uma nova.",
         )
         Button(onClick = { activity.goHome(HomeRequest.Edit) }) { Text("Editar colmeias no ecrã inicial") }
+    }
+    SettingsCard("Colmeias à mão livre") {
+        SwitchRow(
+            "Mão livre",
+            l.freeHand,
+            { on -> editor.setFreeHand(on) },
+            "Sem casas fixas: cada colmeia fica exatamente onde a largas. Quando a largas perto de outra, encaixa-se " +
+                "nela, lado a lado. Ao desligar, cada colmeia vai para a casa mais próxima.",
+        )
+        Hint(
+            "Grupos: no modo de edição, seleciona várias colmeias e toca em “Agrupar”. Arrastar uma colmeia do grupo " +
+                "move-as todas. “Desagrupar” separa-as.",
+        )
+        Hint("As colmeias nunca se sobrepõem: quando uma cresce, as vizinhas afastam-se.")
     }
     SettingsCard("Tamanho e forma") {
         LabeledSlider("Tamanho base das colmeias", l.cellDp, 28f..80f, "${l.cellDp.toInt()} dp", { v -> update { it.copy(layout = it.layout.copy(cellDp = v)) } })
