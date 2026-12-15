@@ -2,453 +2,251 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hexa — launcher Android em colmeias</title>
-<meta name="description" content="Hexa é um launcher para Android feito de colmeias hexagonais: apps a um toque, combinações, pesquisa instantânea, widgets com vidro desfocado e jogos. Baixe grátis.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hexa · launcher Android em colmeias</title>
+<meta name="description" content="O Hexa troca a grade de ícones do Android por colmeias hexagonais. Grátis, sem anúncios, sem conta. Este site é uma tela do Hexa: toque numa colmeia.">
 <meta name="theme-color" content="#101118">
-<meta property="og:title" content="Hexa — launcher Android em colmeias">
-<meta property="og:description" content="Sua tela inicial feita de colmeias. Apps a um toque, combinações, widgets com blur, bloqueio por padrão e jogos.">
+<meta property="og:title" content="Hexa · launcher Android em colmeias">
+<meta property="og:description" content="Sua tela inicial feita de colmeias. Toque numa colmeia para começar.">
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<style>
-  :root {
-    --bg: #101118;
-    --surface: #181a26;
-    --surface-high: #222536;
-    --line: rgba(255, 255, 255, 0.09);
-    --text: #f2f0fa;
-    --muted: #a7a6b8;
-    --accent: #b388ff;
-    --accent-strong: #7c4dff;
-    --cyan: #80d8ff;
-    --warn: #ffc266;
-    --radius: 18px;
-    --max: 1120px;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--accent); }
-  img, svg { display: block; }
-  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 20px; }
-
-  /* ---- header ---- */
-  header {
-    position: sticky; top: 0; z-index: 10;
-    background: rgba(16, 17, 24, 0.82);
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid var(--line);
-  }
-  .bar { display: flex; align-items: center; justify-content: space-between; height: 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 20px; letter-spacing: 0.2px; }
-  nav { display: flex; gap: 22px; align-items: center; }
-  nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
-  nav a:hover { color: var(--text); }
-  nav .cta-small { color: #fff; background: var(--accent-strong); padding: 8px 16px; border-radius: 999px; font-weight: 600; }
-  nav .cta-small:hover { background: #8b61ff; }
-  @media (max-width: 720px) { nav a:not(.cta-small) { display: none; } }
-
-  /* ---- hero ---- */
-  .hero { position: relative; overflow: hidden; }
-  .hero::before {
-    content: ""; position: absolute; inset: -30% -10% auto auto; width: 720px; height: 720px;
-    background: radial-gradient(closest-side, rgba(124, 77, 255, 0.28), transparent 70%);
-    pointer-events: none;
-  }
-  .hero-grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 48px; align-items: center; padding-top: 72px; padding-bottom: 80px; }
-  @media (max-width: 900px) { .hero-grid { grid-template-columns: 1fr; padding-top: 48px; padding-bottom: 56px; } }
-  .eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--cyan); font-size: 14px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; }
-  h1 { font-size: clamp(38px, 6vw, 64px); line-height: 1.04; margin: 14px 0 18px; letter-spacing: -1.2px; }
-  h1 .grad { background: linear-gradient(90deg, var(--accent), var(--cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .lead { font-size: 19px; color: var(--muted); max-width: 560px; margin: 0 0 30px; }
-  .actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 10px;
-    padding: 15px 26px; border-radius: 14px; font-weight: 700; font-size: 17px; text-decoration: none;
-    transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-  }
-  .btn-primary { background: var(--accent-strong); color: #fff; box-shadow: 0 10px 30px rgba(124, 77, 255, 0.35); }
-  .btn-primary:hover { background: #8b61ff; transform: translateY(-1px); }
-  .btn-ghost { color: var(--text); border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); }
-  .btn-ghost:hover { background: rgba(255, 255, 255, 0.07); }
-  .meta { margin-top: 14px; color: var(--muted); font-size: 14px; min-height: 1.6em; }
-  .meta b { color: var(--text); font-weight: 600; }
-
-  /* ---- phone ---- */
-  .phone {
-    justify-self: center; width: min(320px, 82vw); aspect-ratio: 9 / 19.2;
-    border-radius: 44px; padding: 12px;
-    background: linear-gradient(160deg, #2a2d40, #15161f);
-    box-shadow: 0 40px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  }
-  .screen {
-    position: relative; width: 100%; height: 100%; border-radius: 34px; overflow: hidden;
-    background: radial-gradient(120% 70% at 30% 10%, #3b2a7a 0%, #191a2a 55%, #0d0e15 100%);
-  }
-  .screen > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .widget {
-    position: absolute; left: 9%; right: 9%; top: 8%; height: 15%;
-    border-radius: 18px; padding: 12px 14px;
-    background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.16);
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-    color: #fff; display: flex; flex-direction: column; justify-content: center;
-  }
-  .widget .t { font-size: 30px; font-weight: 300; line-height: 1; letter-spacing: -0.5px; }
-  .widget .d { font-size: 11px; opacity: 0.75; margin-top: 4px; }
-  .search {
-    position: absolute; left: 9%; right: 9%; bottom: 4.5%; height: 6.5%;
-    border-radius: 999px; background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.12);
-    display: flex; align-items: center; padding: 0 14px; color: rgba(255, 255, 255, 0.6); font-size: 12px; gap: 8px;
-  }
-  .hive { transform-box: fill-box; transform-origin: center; }
-  @media (prefers-reduced-motion: no-preference) {
-    .hive { animation: pop 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
-    .hive.pulse { animation: pop 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.3) both, pulse 2.6s ease-in-out 1.2s infinite; }
-  }
-  @keyframes pop { from { transform: scale(0.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-  @keyframes pulse { 0%, 100% { filter: none; } 50% { filter: drop-shadow(0 0 6px rgba(179, 136, 255, 0.9)); } }
-
-  /* ---- sections ---- */
-  section { padding: 80px 0; border-top: 1px solid var(--line); }
-  h2 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; margin: 0 0 12px; letter-spacing: -0.6px; }
-  .sub { color: var(--muted); max-width: 640px; margin: 0 0 44px; font-size: 17px; }
-
-  /* features: hexagon badges on cards */
-  .features { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
-  .feature { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px 22px; }
-  .feature h3 { margin: 16px 0 6px; font-size: 18px; }
-  .feature p { margin: 0; color: var(--muted); font-size: 15px; }
-  .hexbadge {
-    width: 52px; height: 58px; display: grid; place-items: center;
-    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-    color: #fff; font-size: 22px; font-weight: 700;
-  }
-
-  /* steps */
-  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; counter-reset: s; }
-  .step { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 22px 22px; }
-  .step::before {
-    counter-increment: s; content: counter(s);
-    display: grid; place-items: center; width: 38px; height: 42px; margin-bottom: 14px;
-    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-    background: var(--accent-strong); color: #fff; font-weight: 700;
-  }
-  .step h3 { margin: 0 0 6px; font-size: 17px; }
-  .step p { margin: 0; color: var(--muted); font-size: 15px; }
-  .note {
-    margin-top: 22px; padding: 18px 20px; border-radius: 14px;
-    background: rgba(255, 194, 102, 0.08); border: 1px solid rgba(255, 194, 102, 0.25); color: #f3e3c6; font-size: 15px;
-  }
-  .note b { color: var(--warn); }
-
-  /* trust */
-  .trust { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
-  .trust div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
-  .trust h3 { margin: 0 0 6px; font-size: 17px; }
-  .trust p { margin: 0; color: var(--muted); font-size: 15px; }
-  code.fp {
-    display: block; margin-top: 10px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    color: var(--cyan); word-break: break-all; background: var(--surface-high); padding: 10px 12px; border-radius: 10px;
-  }
-
-  /* faq */
-  details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 0 20px; margin-bottom: 12px; }
-  summary { cursor: pointer; padding: 18px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
-  summary::-webkit-details-marker { display: none; }
-  summary::after { content: "+"; color: var(--accent); font-size: 22px; line-height: 1; }
-  details[open] summary::after { content: "–"; }
-  details p { margin: 0 0 18px; color: var(--muted); }
-
-  /* final cta */
-  .final { text-align: center; }
-  .final .actions { justify-content: center; }
-
-  footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: 14px; }
-  footer .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; }
-  footer a { color: var(--muted); }
-  .credit { margin-top: 18px; font-size: 12px; opacity: 0.45; }
-</style>
+<link rel="preload" href="fonts/chakra-petch-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
 
-<header>
-  <div class="wrap bar">
-    <a class="brand" href="#">
-      <svg width="28" height="32" viewBox="0 0 28 32" aria-hidden="true"><path d="M14 1 27 8.5v15L14 31 1 23.5v-15Z" fill="#7c4dff"/><path d="M14 9.5 20.5 13v6L14 22.5 7.5 19v-6Z" fill="#b388ff"/></svg>
-      Hexa
-    </a>
-    <nav aria-label="Principal">
-      <a href="#recursos">Recursos</a>
-      <a href="#instalar">Instalar</a>
-      <a href="#duvidas">Dúvidas</a>
-      <a class="cta-small download-link" href="https://github.com/mello13256/launcher-v1/releases/latest/download/hexa.apk">Baixar</a>
-    </nav>
-  </div>
-</header>
+<div class="wall" aria-hidden="true"></div>
+<div class="wall-lit" aria-hidden="true"></div>
 
-<main>
-  <div class="hero">
-    <div class="wrap hero-grid">
-      <div>
-        <span class="eyebrow">Launcher para Android</span>
-        <h1>Sua tela inicial,<br><span class="grad">feita de colmeias.</span></h1>
-        <p class="lead">O Hexa troca a grade de ícones por colmeias hexagonais. Cada uma abre um app com um toque, e você as organiza como quiser.</p>
-        <div class="actions">
-          <a class="btn btn-primary download-link" href="https://github.com/mello13256/launcher-v1/releases/latest/download/hexa.apk">
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1ZM5 19h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2Z"/></svg>
-            Baixar para Android
-          </a>
-          <a class="btn btn-ghost" href="#instalar">Como instalar</a>
-        </div>
-        <p class="meta" id="meta">Grátis · Android 8.0 ou mais novo · sem anúncios</p>
+<main class="home" id="home">
+  <!-- A widget, as in the app: frosted glass over the wallpaper. -->
+  <section class="widget glass" aria-label="Hexa">
+    <div class="widget-main">
+      <div class="wordmark">
+        <svg width="30" height="34" viewBox="0 0 28 32" aria-hidden="true"><path d="M14 1 27 8.5v15L14 31 1 23.5v-15Z" fill="#7c4dff"/><path d="M14 9.5 20.5 13v6L14 22.5 7.5 19v-6Z" fill="#b388ff"/></svg>
+        <h1>Hexa</h1>
       </div>
-
-      <div class="phone" aria-label="Exemplo da tela inicial do Hexa" role="img">
-        <div class="screen">
-          <div class="widget"><div class="t" id="clock">12:00</div><div class="d" id="date">Widget com vidro desfocado</div></div>
-          <svg id="field" viewBox="0 0 300 560" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
-          <div class="search">
-            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 3a7 7 0 0 1 5.6 11.2l4.6 4.6-1.4 1.4-4.6-4.6A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg>
-            Pesquisar apps
-          </div>
-        </div>
-      </div>
+      <p class="tagline">Launcher para Android feito de colmeias. <b id="version-line">Grátis, sem anúncios, sem conta.</b></p>
+      <div class="clock" aria-hidden="true"><div class="t" id="clock">--:--</div><div class="d" id="date"></div></div>
     </div>
-  </div>
-
-  <section id="recursos">
-    <div class="wrap">
-      <h2>Tudo o que um launcher precisa, em hexágonos</h2>
-      <p class="sub">Rápido, sem contas e sem anúncios. Você personaliza cada colmeia e escolhe até onde ela fica na tela.</p>
-      <div class="features">
-        <div class="feature">
-          <div class="hexbadge" style="background:#3d5afe">⬢</div>
-          <h3>Colmeias livres</h3>
-          <p>Mova colmeias para qualquer lugar, sozinhas ou em grupo. Adicione, apague, junte e mude o tamanho de cada uma.</p>
-        </div>
-        <div class="feature">
-          <div class="hexbadge" style="background:#d500f9">✦</div>
-          <h3>Do seu jeito</h3>
-          <p>Cor, transparência, ícone, imagem, contorno e nome por colmeia. Selecione várias e mude todas de uma vez.</p>
-        </div>
-        <div class="feature">
-          <div class="hexbadge" style="background:#ff4081">⇄</div>
-          <h3>Combinações</h3>
-          <p>Toque ou deslize por duas a seis colmeias para abrir um app escondido, um atalho ou um site.</p>
-        </div>
-        <div class="feature">
-          <div class="hexbadge" style="background:#00b8d4">⌕</div>
-          <h3>Pesquisa instantânea</h3>
-          <p>Encontra qualquer app enquanto você digita, até pelas iniciais: “ytm” acha o YouTube Music.</p>
-        </div>
-        <div class="feature">
-          <div class="hexbadge" style="background:#00c853">▣</div>
-          <h3>Widgets com vidro</h3>
-          <p>Coloque widgets acima das colmeias, com fundo de vidro desfocado. Mova e redimensione à vontade.</p>
-        </div>
-        <div class="feature">
-          <div class="hexbadge" style="background:#ff6e40">⚿</div>
-          <h3>Bloqueio por padrão</h3>
-          <p>Opcional: a tela inicial só abre depois de uma sequência secreta de toques nas colmeias.</p>
-        </div>
-        <div class="feature">
-          <div class="hexbadge" style="background:#ffab00">▶</div>
-          <h3>Jogos nas colmeias</h3>
-          <p>Memória, Sequência e Caça à colmeia, jogados nas suas próprias colmeias, com recordes.</p>
-        </div>
-        <div class="feature">
-          <div class="hexbadge" style="background:#7c4dff">↻</div>
-          <h3>Atualiza pelo app</h3>
-          <p>Em Definições → Sistema → Verificar atualizações, o Hexa baixa e instala a versão nova.</p>
-        </div>
+    <ul class="hints">
+      <li><i></i>Toque numa colmeia</li>
+      <li><i></i>Segure o fundo para mover</li>
+      <li class="wide"><i></i>Pesquise aqui embaixo</li>
+    </ul>
+    <div class="gamebar" aria-live="polite">
+      <div class="row">
+        <div><div class="title">Caça à colmeia</div><div class="sub" id="game-sub">Toque na colmeia acesa antes que apague.</div></div>
+        <div class="score" id="game-score">0</div>
       </div>
-    </div>
-  </section>
-
-  <section id="instalar">
-    <div class="wrap">
-      <h2>Instalar em 3 passos</h2>
-      <p class="sub">O Hexa ainda não está na Play Store, então a instalação é pelo arquivo APK.</p>
-      <div class="steps">
-        <div class="step">
-          <h3>Baixe o APK</h3>
-          <p>Toque em <a class="download-link" href="https://github.com/mello13256/launcher-v1/releases/latest/download/hexa.apk">Baixar para Android</a> no celular. O arquivo tem menos de 2 MB.</p>
-        </div>
-        <div class="step">
-          <h3>Instale</h3>
-          <p>Abra o arquivo baixado. Se o Android pedir, permita “instalar apps desconhecidos” para o navegador ou para o app de arquivos.</p>
-        </div>
-        <div class="step">
-          <h3>Defina como tela inicial</h3>
-          <p>Aperte o botão Início e escolha <b>Hexa</b>, ou abra as Definições do Hexa → Definir como ecrã inicial.</p>
-        </div>
-      </div>
-      <div class="note">
-        <b>Usava uma versão 1.x (de teste)?</b> Ela foi assinada com outra chave e não atualiza por cima.
-        No Hexa antigo, vá em Definições → Cópia de segurança → <b>Exportar</b>, desinstale-o, instale o novo e importe a cópia.
-        Isso só é necessário uma vez.
-      </div>
-    </div>
-  </section>
-
-  <section id="seguranca">
-    <div class="wrap">
-      <h2>Privado por padrão</h2>
-      <p class="sub">O Hexa não tem servidores, contas, anúncios nem rastreamento.</p>
-      <div class="trust">
-        <div>
-          <h3>Seus dados ficam no celular</h3>
-          <p>Disposição, cores e imagens são guardadas só no aparelho. A cópia de segurança é um arquivo que você exporta.</p>
-        </div>
-        <div>
-          <h3>Internet só quando você pede</h3>
-          <p>O Hexa só usa a internet quando você toca em “Verificar atualizações”, para baixar a versão nova do GitHub.</p>
-        </div>
-        <div>
-          <h3>APK oficial</h3>
-          <p>Toda versão oficial é assinada com o mesmo certificado. Impressão digital SHA-256:</p>
-          <code class="fp">D9:BA:55:A0:92:06:A3:26:0C:23:26:1C:1F:00:F4:EB:D0:BE:72:E7:C9:8D:EC:3E:D8:05:83:DC:F4:95:6D:0B</code>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section id="duvidas">
-    <div class="wrap">
-      <h2>Dúvidas</h2>
-      <p class="sub">As perguntas mais comuns.</p>
-      <details>
-        <summary>O Hexa é grátis?</summary>
-        <p>Sim, para uso pessoal. O código é de Miguel Ososki Barbosa e não pode ser copiado nem redistribuído (veja a <a href="https://github.com/mello13256/launcher-v1/blob/ccr-547c4dc6-7k6zsp/LICENSE">licença</a>).</p>
-      </details>
-      <details>
-        <summary>Por que o Android avisa que o app é de fonte desconhecida?</summary>
-        <p>Porque ele não vem da Play Store. É o aviso normal para qualquer APK baixado fora dela. Baixe sempre por este site ou pelo botão de atualização dentro do Hexa.</p>
-      </details>
-      <details>
-        <summary>Como volto para o launcher antigo?</summary>
-        <p>Nas configurações do Android, procure “App de tela inicial” (ou “Apps padrão → Tela inicial”) e escolha o launcher anterior. Desinstalar o Hexa também funciona.</p>
-      </details>
-      <details>
-        <summary>Um toque sem querer abriu o modo de edição. Dá para evitar?</summary>
-        <p>Em Definições → Gestos dá para aumentar o tempo do toque longo (de 400 a 1500 ms) e desligar o toque longo no fundo da tela.</p>
-      </details>
-      <details>
-        <summary>Esqueci o padrão de bloqueio. E agora?</summary>
-        <p>Nas configurações do Android: Apps → Hexa → Armazenamento → Limpar dados. As colmeias voltam ao padrão; importe uma cópia de segurança para recuperar a sua disposição.</p>
-      </details>
-      <details>
-        <summary>Por que o vidro dos widgets não está desfocado?</summary>
-        <p>A partir do Android 13, o sistema costuma não deixar outros apps lerem o papel de parede. Aí o vidro fica só translúcido. Escolhendo uma imagem de fundo no próprio Hexa, o desfoque funciona.</p>
-      </details>
-    </div>
-  </section>
-
-  <section class="final">
-    <div class="wrap">
-      <h2>Pronto para experimentar?</h2>
-      <p class="sub" style="margin-left:auto;margin-right:auto">Instale em um minuto. Se não gostar, volta ao launcher de antes nas configurações.</p>
+      <div class="time"><i id="game-time"></i></div>
       <div class="actions">
-        <a class="btn btn-primary download-link" href="https://github.com/mello13256/launcher-v1/releases/latest/download/hexa.apk">Baixar o Hexa</a>
+        <button class="chip strong" id="game-again" hidden>Jogar de novo</button>
+        <button class="chip" id="game-exit">Sair</button>
       </div>
-      <p class="meta meta-copy"></p>
     </div>
   </section>
+
+  <div class="field" id="field" role="group" aria-label="Colmeias. Cada uma abre uma parte do site."></div>
+
+  <div class="dock">
+    <ul class="results glass" id="results" aria-label="Resultados"></ul>
+    <form class="search glass" id="search" role="search" autocomplete="off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <label class="sr-only" for="q">Pesquisar no Hexa</label>
+      <input id="q" type="search" placeholder="Pesquisar" enterkeyhint="go" spellcheck="false">
+    </form>
+    <div class="editbar glass">
+      <p>Arraste as colmeias para qualquer casa livre.</p>
+      <button class="chip" id="edit-reset">Repor</button>
+      <button class="chip strong" id="edit-done">Concluir</button>
+    </div>
+  </div>
+
+  <p class="credit">Feito com dedicação por: Miguel Ososki Barbosa</p>
 </main>
 
-<footer>
-  <div class="wrap">
-    <div class="row">
-      <span>© 2026 Miguel Ososki Barbosa. Todos os direitos reservados.</span>
-      <span><a href="https://github.com/mello13256/launcher-v1/blob/ccr-547c4dc6-7k6zsp/LICENSE">Licença</a> · <a href="https://github.com/mello13256/launcher-v1/releases">Todas as versões</a></span>
-    </div>
-    <p class="credit">Feito com dedicação por: Miguel Ososki Barbosa</p>
+<div class="scrim" id="scrim"></div>
+<div class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+  <div class="panel-inner">
+    <header class="panel-head">
+      <div class="mark" id="panel-mark"></div>
+      <div><div class="kicker" id="panel-kicker">Hexa</div><h2 id="panel-title"></h2></div>
+      <button class="close" id="panel-close" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="panel-body" id="panel-body"></div>
   </div>
-</footer>
+</div>
+<div class="toast glass" id="toast" role="status"></div>
 
-<script>
-(function () {
-  // ---- the honeycomb in the phone ----
-  var colors = ["#3d5afe", "#7c4dff", "#d500f9", "#ff4081", "#ff6e40", "#ffab00", "#00c853", "#00b8d4",
-                "#2962ff", "#6200ea", "#c51162", "#00bfa5", "#64dd17", "#304ffe", "#dd2c00"];
-  var svg = document.getElementById("field");
-  var ns = "http://www.w3.org/2000/svg";
-  var R = 27, cx = 150, cy = 330, s3 = Math.sqrt(3);
-  function hexPath(x, y, r) {
-    var d = "";
-    for (var i = 0; i < 6; i++) {
-      var a = Math.PI / 180 * (60 * i - 30);
-      d += (i ? "L" : "M") + (x + r * Math.cos(a)).toFixed(1) + " " + (y + r * Math.sin(a)).toFixed(1);
-    }
-    return d + "Z";
-  }
-  // Axial cells: centre plus two rings, trimmed to fit the phone width.
-  var cells = [[0, 0]];
-  var dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
-  for (var k = 1; k <= 2; k++) {
-    var q = -k, r = k; // start at direction 4 * k
-    for (var side = 0; side < 6; side++) {
-      for (var step = 0; step < k; step++) { cells.push([q, r]); q += dirs[side][0]; r += dirs[side][1]; }
-    }
-  }
-  cells.forEach(function (c, i) {
-    var x = cx + R * s3 * (c[0] + c[1] / 2), y = cy + R * 1.5 * c[1];
-    if (x < R || x > 300 - R) return;
-    var p = document.createElementNS(ns, "path");
-    var centre = i === 0;
-    p.setAttribute("d", hexPath(x, y, centre ? R * 1.1 - 2 : R - 2.5));
-    p.setAttribute("fill", centre ? "#14151f" : colors[i % colors.length]);
-    p.setAttribute("fill-opacity", centre ? "1" : "0.85");
-    p.setAttribute("stroke", centre ? "#b388ff" : "rgba(255,255,255,0.18)");
-    p.setAttribute("stroke-width", centre ? "2" : "1");
-    p.setAttribute("class", "hive" + (centre ? " pulse" : ""));
-    p.style.animationDelay = (i * 45) + "ms";
-    svg.appendChild(p);
-    if (centre) {
-      var dot = document.createElementNS(ns, "circle");
-      dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.setAttribute("r", 8);
-      dot.setAttribute("fill", "none"); dot.setAttribute("stroke", "#fff"); dot.setAttribute("stroke-width", "2.2");
-      svg.appendChild(dot);
-    }
-  });
+<!-- What each hive opens. Kept in the page so it is readable without opening anything. -->
+<div class="sheets" id="sheets">
 
-  // ---- live clock in the widget ----
-  function tick() {
-    var now = new Date();
-    document.getElementById("clock").textContent =
-      String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
-    document.getElementById("date").textContent =
-      now.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
-  }
-  tick(); setInterval(tick, 15000);
+  <section class="sheet" id="p-baixar">
+    <div class="download">
+      <div>
+        <a class="btn primary big dl-link" href="https://github.com/mello13256/launcher-v1/releases/latest/download/hexa.apk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          <span>Baixar hexa.apk<small id="dl-meta">Android 8.0 ou mais novo</small></span>
+        </a>
+      </div>
+      <div class="qr" aria-hidden="true"><div class="code" id="qr"></div><small>No computador? Aponte a câmera do celular.</small></div>
+    </div>
+    <ol class="steps">
+      <li><b>Abra o arquivo baixado.</b> Se o Android pedir, permita “instalar apps desconhecidos” para o navegador.</li>
+      <li><b>Toque em Instalar.</b> Leva poucos segundos.</li>
+      <li><b>Aperte o botão Início e escolha Hexa.</b> Pronto: suas colmeias já vêm com apps de uso diário.</li>
+    </ol>
+    <p class="note"><b>Tinha uma versão de teste (1.x)?</b> Ela usava outra assinatura e não atualiza por cima. No Hexa antigo: <span class="path">Definições → Cópia de segurança → Exportar</span>, desinstale, instale o novo e importe a cópia. Só desta vez.</p>
+    <p class="fine">Grátis para uso pessoal. O Hexa não está na Play Store; baixe só por aqui ou pelo botão de atualizar dentro do app.</p>
+  </section>
 
-  // ---- latest release: direct APK link, version and size ----
-  fetch("https://api.github.com/repos/mello13256/launcher-v1/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
-    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(function (rel) {
-      var apk = (rel.assets || []).filter(function (a) { return /\.apk$/i.test(a.name) && !/debug/i.test(a.name); })[0];
-      if (!apk) return;
-      document.querySelectorAll(".download-link").forEach(function (a) {
-        a.href = apk.browser_download_url;
-        a.setAttribute("download", "");
-      });
-      var mb = (apk.size / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
-      var when = new Date(rel.published_at).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" });
-      var version = (rel.tag_name || "").replace(/^v/, "");
-      var html = "Versão <b>" + version + "</b> · " + mb + " MB · " + when + " · Android 8.0+";
-      document.getElementById("meta").innerHTML = html;
-      var copy = document.querySelector(".meta-copy");
-      if (copy) copy.innerHTML = html;
-    })
-    .catch(function () { /* the links still point to the latest release page */ });
-})();
-</script>
+  <section class="sheet" id="p-instalar">
+    <p class="lead">Instalar um APK é seguro quando ele vem de quem fez o app. O Android confere a assinatura em cada atualização.</p>
+    <ol class="steps">
+      <li><b>Baixe o hexa.apk</b> pelo celular (colmeia <a href="#baixar">Baixar</a>).</li>
+      <li><b>Permita a instalação.</b> Na primeira vez, o Android pergunta se o navegador pode instalar apps. Toque em Definições e ative.</li>
+      <li><b>Instale e abra.</b></li>
+      <li><b>Defina como tela inicial.</b> Aperte Início e escolha Hexa, ou no Hexa: <span class="path">Definições → Sistema → Ecrã inicial</span>.</li>
+    </ol>
+    <h3>Quero voltar ao launcher de antes</h3>
+    <p>Nas configurações do Android, procure <span class="path">Tela inicial</span> (ou <span class="path">Apps padrão</span>) e escolha o anterior. Nada é apagado.</p>
+  </section>
+
+  <section class="sheet" id="p-colmeias">
+    <p class="lead">Cada colmeia abre um app com um toque. Ou um atalho, um site, uma combinação.</p>
+    <ul class="bullets">
+      <li><b>Em qualquer lugar.</b> Cada colmeia vai para qualquer casa da tela, sozinha ou em grupo.</li>
+      <li><b>Juntar.</b> Selecione várias e elas se encaixam num bloco.</li>
+      <li><b>Quantas quiser.</b> Adicione até 60 colmeias ou apague as que sobram.</li>
+      <li><b>Do tamanho certo.</b> De 50% a 180%, colmeia por colmeia.</li>
+      <li><b>Com a sua cara.</b> Cor, transparência, ícone, imagem, contorno e nome.</li>
+      <li><b>Em massa.</b> Selecione várias e mude tudo de uma vez.</li>
+    </ul>
+    <p>No Hexa, segure o fundo da tela para entrar no modo de edição. Aqui também.</p>
+    <div class="btn-row"><button class="btn primary" data-action="edit">Mover as colmeias deste site</button></div>
+  </section>
+
+  <section class="sheet" id="p-combinacoes">
+    <p class="lead">Toque, ou deslize o dedo, por duas a seis colmeias seguidas para abrir outra coisa.</p>
+    <div class="combo-demo" aria-hidden="true">
+      <i style="background:#3d5afe">1</i><em></em><i style="background:#ff4081">2</i><em></em><i style="background:#3d5afe">1</i>
+      <span>abre a câmera</span>
+    </div>
+    <ul class="bullets">
+      <li><b>Apps escondidos.</b> Uma combinação abre um app, atalho ou site que não tem colmeia própria.</li>
+      <li><b>A ordem conta, se você quiser.</b> E repetir vale: a mesma colmeia duas vezes é um passo a mais.</li>
+      <li><b>Sem espera.</b> Uma colmeia que não começa nenhuma combinação abre na hora. Com “Só deslizar”, nada espera nunca.</li>
+      <li><b>Sem confusão.</b> O Hexa recusa combinações que se confundem com outras.</li>
+    </ul>
+  </section>
+
+  <section class="sheet" id="p-pesquisa">
+    <p class="lead">A barra aqui embaixo funciona como a do Hexa. Experimente: escreva “jog” ou “bx”.</p>
+    <ul class="bullets">
+      <li><b>Instantânea.</b> Resultados a cada letra, mesmo com milhares de apps.</li>
+      <li><b>Sem acento, sem maiúscula.</b> “camera” acha Câmera.</li>
+      <li><b>Por iniciais.</b> “ytm” acha YouTube Music.</li>
+      <li><b>Aprende.</b> Os apps que você mais abre sobem na lista.</li>
+      <li><b>Onde você quiser.</b> Embaixo, em cima, em qualquer altura, semi-invisível ou escondida.</li>
+    </ul>
+    <div class="btn-row"><button class="btn primary" data-action="search">Experimentar a pesquisa</button></div>
+  </section>
+
+  <section class="sheet" id="p-widgets">
+    <p class="lead">Relógio, clima, agenda: qualquer widget do Android fica por cima das colmeias, sobre vidro desfocado.</p>
+    <p>O cartão lá em cima, com a hora, é um widget assim.</p>
+    <ul class="bullets">
+      <li><b>Mova e redimensione</b> no modo de edição.</li>
+      <li><b>Ajuste o vidro:</b> desfoque, transparência e cantos.</li>
+      <li><b>Por cima do que estiver livre:</b> o Hexa procura um espaço acima das colmeias.</li>
+    </ul>
+    <p class="fine">A partir do Android 13, o sistema costuma não deixar ler o papel de parede: aí o vidro fica só translúcido. Com uma imagem de fundo escolhida no Hexa, o desfoque é real.</p>
+  </section>
+
+  <section class="sheet" id="p-bloqueio">
+    <p class="lead">Uma segunda senha, só sua: a tela inicial só libera depois de uma sequência de toques nas colmeias.</p>
+    <ul class="bullets">
+      <li><b>De 3 a 12 toques,</b> em colmeias diferentes ou na mesma. Toque duplo é simplesmente dois toques.</li>
+      <li><b>Nada fica gravado em claro.</b> O Hexa guarda só um hash com sal, nunca a sequência.</li>
+      <li><b>Contra tentativas:</b> depois de 5 erros, uma espera de 30 s que dobra a cada erro.</li>
+      <li><b>Opcional.</b> Vem desligado.</li>
+    </ul>
+    <p class="fine">Esqueceu a sequência? <span class="path">Configurações do Android → Apps → Hexa → Armazenamento → Limpar dados</span>, e importe sua cópia de segurança.</p>
+  </section>
+
+  <section class="sheet" id="p-jogos">
+    <p class="lead">Os jogos acontecem nas suas próprias colmeias, na tela inicial.</p>
+    <div class="games">
+      <div class="game"><div class="mini" style="background:#7c4dff" data-icon="memory"></div><b>Memória</b><span>Encontre os pares de cores escondidos nas colmeias, com o menor número de jogadas.</span></div>
+      <div class="game"><div class="mini" style="background:#00b8d4" data-icon="sequence"></div><b>Sequência</b><span>Repita a sequência de colmeias que acendem. A cada rodada, mais uma.</span></div>
+      <div class="game"><div class="mini" style="background:#ff6e40" data-icon="hunt"></div><b>Caça à colmeia</b><span>Toque na colmeia acesa antes que apague. 30 segundos, o mais rápido que puder.</span></div>
+    </div>
+    <div class="btn-row"><button class="btn primary" data-action="game">Jogar Caça à colmeia aqui</button></div>
+    <p class="fine" id="game-best"></p>
+  </section>
+
+  <section class="sheet" id="p-atualizar">
+    <p class="lead">O Hexa se atualiza sozinho, quando você pede.</p>
+    <ol class="steps">
+      <li><b>Abra</b> <span class="path">Definições → Sistema → Verificar atualizações</span>.</li>
+      <li><b>Toque em Atualizar agora.</b> O Hexa baixa a versão nova deste site.</li>
+      <li><b>Confirme no instalador do Android.</b> Suas colmeias continuam como estavam.</li>
+    </ol>
+    <p class="fine">Toda versão oficial é assinada com o mesmo certificado. Um arquivo que não seja dele, o Android não aceita como atualização.</p>
+  </section>
+
+  <section class="sheet" id="p-privacidade">
+    <p class="lead">O Hexa não tem servidor, conta, anúncio nem rastreamento.</p>
+    <ul class="bullets">
+      <li><b>Tudo fica no celular:</b> disposição, cores, imagens, combinações.</li>
+      <li><b>Internet só quando você pede:</b> ao tocar em “Verificar atualizações”.</li>
+      <li><b>Cópia de segurança é sua:</b> um arquivo que você exporta e guarda onde quiser.</li>
+      <li><b>Este site também:</b> sem cookies e sem estatísticas. Só pergunta ao GitHub qual é a versão mais nova.</li>
+    </ul>
+    <h3>Certificado oficial</h3>
+    <p>Impressão digital SHA-256 de todas as versões oficiais:</p>
+    <code class="fp">D9:BA:55:A0:92:06:A3:26:0C:23:26:1C:1F:00:F4:EB:D0:BE:72:E7:C9:8D:EC:3E:D8:05:83:DC:F4:95:6D:0B</code>
+  </section>
+
+  <section class="sheet" id="p-duvidas">
+    <dl class="qa">
+      <dt>É grátis?</dt>
+      <dd>Sim, para uso pessoal. Sem anúncios e sem compras dentro do app.</dd>
+      <dt>Por que o Android diz “fonte desconhecida”?</dt>
+      <dd>Porque o Hexa não vem da Play Store. É o aviso normal para qualquer APK baixado fora dela.</dd>
+      <dt>Abriu o modo de edição sem eu querer.</dt>
+      <dd>Em <span class="path">Definições → Gestos</span>, aumente o tempo de toque longo (400 a 1500 ms) ou desligue o toque longo no fundo.</dd>
+      <dt>Uma colmeia mostra um aviso.</dt>
+      <dd>O app dela foi desinstalado. A colmeia mantém o visual; reinstale o app ou escolha outro no editor.</dd>
+      <dt>Funciona no meu celular?</dt>
+      <dd>Em qualquer Android 8.0 ou mais novo, de qualquer marca.</dd>
+      <dt>Como troco de celular sem perder tudo?</dt>
+      <dd><span class="path">Definições → Cópia de segurança → Exportar</span> no antigo, e Importar no novo.</dd>
+    </dl>
+  </section>
+
+  <section class="sheet" id="p-versoes">
+    <ul class="releases" id="releases"><li>Carregando as versões…</li></ul>
+    <p class="fine"><a href="https://github.com/mello13256/launcher-v1/releases">Todas as versões no GitHub</a></p>
+  </section>
+
+  <section class="sheet" id="p-sobre">
+    <p class="lead">O Hexa é criado e mantido por Miguel Ososki Barbosa.</p>
+    <p>© 2026 Miguel Ososki Barbosa. Todos os direitos reservados. Você pode instalar e usar o Hexa nos seus aparelhos. Copiar, modificar ou redistribuir o app ou o código precisa de autorização por escrito.</p>
+    <p class="fine"><a href="https://github.com/mello13256/launcher-v1/blob/ccr-547c4dc6-7k6zsp/LICENSE">Licença completa</a> · fontes Chakra Petch e Figtree (SIL OFL) · QR por qrcode-generator (MIT)</p>
+  </section>
+</div>
+
+<noscript>
+  <style>.field, .dock, .hints { display: none !important; } .sheets { display: block; overflow: auto; height: 60vh; width: 100%; max-width: 640px; } body { overflow: auto; }</style>
+  <div class="nojs glass"><a class="btn primary" href="https://github.com/mello13256/launcher-v1/releases/latest/download/hexa.apk">Baixar hexa.apk</a></div>
+</noscript>
+
+<script src="vendor/qrcode.js" defer></script>
+<script src="site.js" defer></script>
 </body>
 </html>
